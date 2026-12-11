@@ -63,8 +63,28 @@ The interactive home screen has exactly three choices:
 ```
 
 API, source-code, dependency and secrets capabilities live *inside* those two workflows, not as
-separate menu entries. Both entries currently report `NOT_IMPLEMENTED` with the phase that will
+separate menu entries. Both entries currently report `NOT IMPLEMENTED` with the phase that will
 deliver them. The menu is shown only on a TTY; otherwise `--help` is printed.
+
+## Global options
+
+| Option | Effect |
+|---|---|
+| `--no-color` | Disable colour and Unicode glyphs; plain ASCII output |
+| `--quiet`, `-q` | Suppress the wordmark and decorative output |
+| `--verbose`, `-v` | Verbose logging |
+| `--no-banner` | Suppress the wordmark only |
+| `--version`, `-V` | Print the version and exit |
+
+Placement matters: global options go **before** the subcommand
+(`securion --no-color doctor`, not `securion doctor --no-color`). `NO_COLOR` and
+`FORCE_COLOR` are honoured. Redirected or piped output is always plain ASCII with
+no escape sequences and no banner, so JSON stays machine-readable.
+
+Status is always rendered as a word (`DONE`, `NOT RUN`, `ERROR`, `PARTIAL`)
+alongside any colour, so a check that never ran can never be mistaken for a pass
+on a monochrome terminal. Progress animation is not implemented yet: Phase 1 runs
+no engine, and the design forbids animating work that is not happening.
 
 ## Exit codes
 

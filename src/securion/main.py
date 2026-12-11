@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -12,19 +13,26 @@ from rich.console import Console
 
 from securion import __version__
 from securion.core.config import load_config, validate_config_file
-from securion.core.exit_codes import EXIT_CODE_HELP, ExitCode
+from securion.core.exit_codes import ExitCode
 from securion.core.logging import configure_logging
 from securion.core.scope import Scope
 from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
 from securion.services import demo, doctor, reports
+from securion.terminal import (
+    banner,
+    configure_typer_boxes,
+    make_console,
+    status_text,
+    supports_unicode,
+)
 
 app = typer.Typer(
     name="securion",
     help=ROOT_HELP,
     add_completion=False,
     no_args_is_help=False,
-    rich_markup_mode=None,
+    rich_markup_mode="rich",
 )
 config_app = typer.Typer(help="Configuration utilities.", no_args_is_help=True)
 scope_app = typer.Typer(help="Authorization scope utilities.", no_args_is_help=True)
@@ -47,7 +55,43 @@ for name, sub in (
 ):
     app.add_typer(sub, name=name)
 
-console = Console(highlight=False)
+
+@dataclass
+class Session:
+    """Presentation options resolved from the global flags."""
+
+    no_color: bool = False
+    quiet: bool = False
+    verbose: bool = False
+    no_banner: bool = False
+    json_output: bool = False
+
+    console: Console = None  # type: ignore[assignment]
+
+    def show_banner_for(self, format: str) -> bool:
+        """The wordmark is decoration: suppress it for machine output and quiet runs."""
+        return not (self.no_banner or self.quiet or format == "json")
+
+
+#: Populated by the root callback. Command bodies resolve `console` as a module
+#: global at call time, so a `--no-color` run picks up the console rebuilt for
+#: that invocation rather than the one imported at start-up.
+SESSION = Session()
+console = make_console(no_color=True, stream=sys.stdout)
+SESSION.console = console
+
+
+def _refresh_console() -> None:
+    global console
+    unicode_ok = supports_unicode(sys.stdout)
+    configure_typer_boxes(unicode_ok=unicode_ok)
+    console = make_console(no_color=SESSION.no_color, stream=sys.stdout)
+    SESSION.console = console
+
+
+# Apply once at import so `--help` is correct even before the callback runs.
+_refresh_console()
+
 
 DataDirOpt = Annotated[
     Path | None,
@@ -65,9 +109,19 @@ def _data_dir(override: Path | None) -> Path:
     return load_config().data_dir
 
 
+def _print_banner(format: str = "table") -> None:
+    """Show the wordmark when the terminal can hold it and the user wants it."""
+    if not SESSION.show_banner_for(format):
+        return
+    width = console.width or 80
+    console.print(banner(__version__, width=width), style="brand", highlight=False)
+    console.print()
+
+
 def _version_callback(value: bool) -> None:
     if value:
-        console.print(f"securion {__version__}")
+        # Straight to stdout: --version output is parsed by installers and CI.
+        sys.stdout.write(f"securion {__version__}\n")
         raise typer.Exit(ExitCode.OK)
 
 
@@ -80,25 +134,39 @@ def root(
             "--version", "-V", callback=_version_callback, is_eager=True, help="Show version."
         ),
     ] = False,
+    no_color: Annotated[
+        bool, typer.Option("--no-color", help="Disable colour and animation.")
+    ] = False,
+    quiet: Annotated[
+        bool, typer.Option("--quiet", "-q", help="Suppress the wordmark and decorative output.")
+    ] = False,
+    verbose: Annotated[
+        bool, typer.Option("--verbose", "-v", help="Show additional diagnostic detail.")
+    ] = False,
     no_banner: Annotated[bool, typer.Option("--no-banner", help="Suppress the wordmark.")] = False,
 ) -> None:
     """SecuriON - unified web & Android application security assessment CLI."""
+    SESSION.no_color = no_color
+    SESSION.quiet = quiet
+    SESSION.verbose = verbose
+    SESSION.no_banner = no_banner
+    _refresh_console()
+
+    configure_logging(level="DEBUG" if verbose else "INFO")
+
     if ctx.invoked_subcommand is not None:
-        configure_logging()
         return
 
-    configure_logging()
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         # Non-interactive: never prompt, never hang a pipeline (CLI_UX_SPEC section 11).
         console.print(ctx.get_help())
         raise typer.Exit(ExitCode.OK)
 
-    _run_interactive(no_banner=no_banner)
+    _run_interactive()
 
 
-def _run_interactive(*, no_banner: bool) -> None:
-    if not no_banner:
-        console.print(f"[bold]SecuriON[/bold] {__version__} - unified security assessment CLI")
+def _run_interactive() -> None:
+    _print_banner()
     while True:
         console.print()
         console.print(render_menu())
@@ -116,20 +184,15 @@ def _run_interactive(*, no_banner: bool) -> None:
             raise typer.Exit(ExitCode.OK)
 
         console.print()
-        console.print(
-            f"[yellow]{entry.label} is not implemented.[/yellow] "
-            f"It arrives in {entry.phase}. No scan was performed."
-        )
-        console.print(
-            "Phase 1 provides the foundation only: run "
-            "[bold]securion --help[/bold] for available commands."
-        )
+        _not_implemented(entry.label, entry.phase or "a later phase", pause=True)
 
 
 # -- doctor -----------------------------------------------------------------
 
 
-@app.command(help="Report environment, configuration, database and adapter availability.")
+@app.command(
+    name="doctor", help="Report environment, configuration, database and adapter availability."
+)
 def doctor_cmd(
     data_dir: DataDirOpt = None,
     config_file: Annotated[
@@ -141,11 +204,9 @@ def doctor_cmd(
     if format == "json":
         console.print_json(json.dumps(report.to_dict()))
     else:
+        _print_banner(format)
         doctor.render(console, report)
     raise typer.Exit(ExitCode.OK)
-
-
-app.command(name="doctor")(doctor_cmd)
 
 
 # -- config -----------------------------------------------------------------
@@ -217,6 +278,7 @@ def scan_list(
             )
         )
     else:
+        _print_banner(format)
         reports.render_scan_table(console, scans)
     raise typer.Exit(ExitCode.OK)
 
@@ -234,6 +296,7 @@ def report_show(
     if result is None:
         console.print(f"No scan found with id {scan_id!r}.")
         raise typer.Exit(ExitCode.INVALID_INPUT)
+    _print_banner()
     reports.render_summary(console, result)
     raise typer.Exit(ExitCode.FINDINGS if result.findings else ExitCode.OK)
 
@@ -276,11 +339,19 @@ def report_demo(data_dir: DataDirOpt = None) -> None:
 # -- assessment commands (not implemented in Phase 1) -----------------------
 
 
-def _not_implemented(feature: str, phase: str) -> None:
-    console.print(f"[yellow]{feature} is not implemented.[/yellow] It arrives in {phase}.")
-    console.print(
-        "No scan was performed and no results were produced. SecuriON never simulates scan output."
-    )
+def _not_implemented(feature: str, phase: str, *, pause: bool = False) -> None:
+    """State plainly that nothing ran. Never emit a simulated status line.
+
+    Colours carry no information here: the label says NOT IMPLEMENTED whether or
+    not the terminal can render colour (TERMINAL_UI_DESIGN.md section 10).
+    """
+    console.print(status_text("unsupported"), end=" ")
+    console.print(f"{feature}: NOT IMPLEMENTED. This capability arrives in {phase}.")
+    console.print("No scan was performed and no results were produced.", style="dim")
+    console.print("SecuriON never simulates scan output.", style="dim")
+    if pause:
+        # Interactive: return to the menu rather than exiting the session.
+        return
     raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
 
 
@@ -365,4 +436,4 @@ def mobile_runtime(
     _not_implemented("Android runtime assessment", "Phase 5")
 
 
-__all__ = ["EXIT_CODE_HELP", "MENU_ENTRIES", "app", "console"]
+__all__ = ["MENU_ENTRIES", "app", "console"]

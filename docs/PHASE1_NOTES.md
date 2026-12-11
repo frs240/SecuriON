@@ -102,3 +102,47 @@ interface in `ARCHITECTURE.md` section 4. Each adapter must:
 declare availability, record version and ruleset hash, report `NOT_RUN` when the
 engine is absent, and attach relative file path plus line/column when the engine
 supplies them.
+
+## 8. Terminal presentation layer (added after TERMINAL_UI_DESIGN.md)
+
+`securion/terminal.py` implements the terminal UI specification:
+
+- Capability detection: `supports_unicode` (TTY **and** encodable) and
+  `supports_color` (`--no-color`, then `NO_COLOR`/`FORCE_COLOR`, then TTY).
+- Theme and semantic styles for severity and engine state.
+- `status_label`/`status_text`: every state renders as a word plus a colour, so a
+  check that never ran can never look like a pass on a monochrome terminal. An
+  unmapped state is shown verbatim rather than coerced into a known-good label.
+- `banner`: ASCII wordmark, or a one-line header below 60 columns.
+- `configure_typer_boxes`: switches Typer's help panel between `ROUNDED` and
+  `ASCII`. Rich's `safe_box` is insufficient because it only swaps one Unicode
+  border set for another, and Typer does not expose the panel box, so the panel
+  constructor is wrapped.
+- `table_box`: `ROUNDED` on a Unicode-capable TTY, `ASCII` otherwise.
+
+Global options: `--no-color`, `--quiet`, `--verbose`, `--no-banner`. They are
+resolved once in the root callback into a session object, so command bodies stay
+flat. JSON output and redirected stdout never receive a banner or escape codes.
+
+Progress animation is intentionally **not** implemented: Phase 1 spawns no engine,
+so there is no real work to animate. `TERMINAL_UI_DESIGN.md` section 6.1 forbids
+displaying a spinner without real work behind it. Spinners, progress bars and the
+multi-engine status display land with the orchestrator in Phase 2/3.
+
+### Verification for this layer
+
+```text
+python -m pytest                                 -> 265 passed
+securion --help                                  -> 0 non-ASCII bytes when piped
+securion --no-color doctor                       -> 0 escape sequences
+securion doctor (Windows console, cp1252)        -> ASCII borders, no mojibake
+```
+
+### Added limitation
+
+`FORCE_COLOR=1` on a stream that is not a TTY makes Rich emit colour through the
+Win32 console API rather than ANSI escapes, so a piped `cat -v` shows no escape
+codes. Colour is applied correctly on a real terminal; the redirected case cannot
+be asserted byte-wise on Windows. The test suite therefore asserts the
+*absence* of escapes in `--no-color` mode, which is the property that matters for
+logs and CI.

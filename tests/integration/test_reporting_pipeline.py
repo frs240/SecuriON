@@ -210,6 +210,7 @@ class TestTerminalReportParity:
     def test_both_surfaces_show_the_same_status(self, populated: reports.ScanResult) -> None:
         from securion.reporting.html import render_html
         from securion.reporting.json import render_json
+        from securion.terminal import status_label
 
         payload = json.loads(
             render_json(populated.scan, populated.findings, populated.evidence, populated.tool_runs)
@@ -221,7 +222,9 @@ class TestTerminalReportParity:
 
         assert payload["scan"]["status"] == "partial"
         assert "partial" in html
-        assert "partial" in terminal
+        # `partial` is not a success state, so the terminal must not claim DONE.
+        assert status_label("partial") == "PARTIAL"
+        assert "PARTIAL" in terminal
 
     def test_not_run_and_error_visible_in_both(self, populated: reports.ScanResult) -> None:
         from securion.reporting.json import render_json

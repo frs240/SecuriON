@@ -19,6 +19,7 @@ from rich.table import Table
 from securion import __version__
 from securion.core.config import validate_config_file
 from securion.storage.database import Database
+from securion.terminal import table_box
 
 
 @dataclass(frozen=True)
@@ -188,7 +189,7 @@ def render(console: Console, report: DoctorReport) -> None:
     console.print(env)
     console.print()
 
-    state = Table(title="Storage and configuration", show_header=True, box=None)
+    state = Table(title="Storage and configuration", show_header=True, box=table_box())
     state.add_column("Component", no_wrap=True)
     state.add_column("Status", no_wrap=True)
     state.add_column("Detail", overflow="fold")

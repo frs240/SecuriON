@@ -14,12 +14,14 @@ from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from securion.models import DISCLAIMER, Evidence, Finding, Scan, ToolRun
 from securion.reporting.html import render_html
 from securion.reporting.json import render_json
 from securion.storage.database import Database
 from securion.storage.repository import ScanRepository
+from securion.terminal import severity_style, status_text, table_box
 
 EXPORT_FORMATS = ("html", "json")
 
@@ -135,17 +137,22 @@ def render_scan_table(console: Console, scans: list[Scan]) -> None:
 
 
 def render_summary(console: Console, result: ScanResult) -> None:
-    """Terminal summary built from persisted results, matching the report."""
+    """Terminal summary built from persisted results, matching the report.
+
+    Status and severity carry a readable word as well as a colour, so the output
+    stays meaningful with colour disabled (TERMINAL_UI_DESIGN.md section 10).
+    """
     scan = result.scan
     summary = scan.summarize(result.findings, result.tool_runs)
 
-    head = Table(title=f"Scan {scan.scan_id}", show_header=False, box=None)
-    head.add_column("Field", style="bold")
-    head.add_column("Value")
+    head = Table(show_header=False, box=None)
+    head.add_column("Field", style="bold", no_wrap=True)
+    head.add_column("Value", overflow="fold")
+    head.add_row("Scan ID", scan.scan_id)
     head.add_row("Target", scan.target_display)
     head.add_row("Target type", scan.target_type.value)
     head.add_row("Profile", scan.profile)
-    head.add_row("Status", scan.status.value)
+    head.add_row("Status", status_text(scan.status.value))
     head.add_row("Created", scan.created_at.isoformat(timespec="seconds"))
     head.add_row(
         "Finished",
@@ -155,16 +162,16 @@ def render_summary(console: Console, result: ScanResult) -> None:
     console.print(head)
     console.print()
 
-    severity = Table(title="Findings by severity")
+    severity = Table(title="Findings by severity", box=table_box())
     severity.add_column("Severity")
     severity.add_column("Count", justify="right")
     for name, count in summary.by_severity.items():
-        severity.add_row(name, str(count))
+        severity.add_row(Text(name, style=severity_style(name)), str(count))
     severity.add_row("[bold]Total[/bold]", f"[bold]{summary.total}[/bold]")
     console.print(severity)
     console.print()
 
-    validation = Table(title="Findings by validation status")
+    validation = Table(title="Findings by validation status", box=table_box())
     validation.add_column("Validation")
     validation.add_column("Count", justify="right")
     for name, count in summary.by_validation.items():
@@ -172,44 +179,46 @@ def render_summary(console: Console, result: ScanResult) -> None:
     console.print(validation)
     console.print()
 
-    tests = Table(title="Test execution")
+    tests = Table(title="Test execution", box=table_box())
     tests.add_column("State")
     tests.add_column("Count", justify="right")
     tests.add_row("executed", str(summary.tests_executed))
-    tests.add_row("not run", str(summary.tests_not_run))
-    tests.add_row("unsupported", str(summary.tests_unsupported))
-    tests.add_row("errored", str(summary.tests_errored))
-    tests.add_row("inconclusive", str(summary.tests_inconclusive))
+    tests.add_row(status_text("not_run"), str(summary.tests_not_run))
+    tests.add_row(status_text("unsupported"), str(summary.tests_unsupported))
+    tests.add_row(status_text("error"), str(summary.tests_errored))
+    tests.add_row(status_text("inconclusive"), str(summary.tests_inconclusive))
     console.print(tests)
+    if summary.tests_not_run or summary.tests_unsupported or summary.tests_errored:
+        console.print("Checks that did not run are not passes; see Limitations.", style="dim")
 
     if result.tool_runs:
         console.print()
-        runs = Table(title="Engine runs")
-        runs.add_column("Adapter")
+        runs = Table(title="Engine runs", box=table_box())
+        runs.add_column("Adapter", no_wrap=True)
         runs.add_column("Tool")
         runs.add_column("Version")
-        runs.add_column("Status")
+        runs.add_column("Status", no_wrap=True)
         runs.add_column("Error", overflow="fold")
         for run in result.tool_runs:
             runs.add_row(
                 run.adapter_id,
                 run.tool_name,
                 run.tool_version or "unknown",
-                run.status.value,
+                status_text(run.status.value),
                 run.error_summary or run.error_code or "",
             )
         console.print(runs)
 
     if result.findings:
         console.print()
-        findings = Table(title="Findings")
-        findings.add_column("Severity")
+        findings = Table(title="Findings", box=table_box())
+        findings.add_column("Severity", no_wrap=True)
         findings.add_column("Title", overflow="fold")
         findings.add_column("Location", overflow="fold")
         findings.add_column("Validation")
         for finding in result.findings:
             findings.add_row(
-                finding.severity.value,
+                Text(finding.severity.value, style=severity_style(finding.severity.value)),
                 finding.title,
                 _location_text(finding),
                 finding.validation_status.value,
@@ -218,13 +227,13 @@ def render_summary(console: Console, result: ScanResult) -> None:
 
     if scan.limitations:
         console.print()
-        console.print("[bold]Limitations[/bold]")
+        console.print("Limitations", style="bold")
         for item in scan.limitations:
             console.print(f"  - {item}")
 
     console.print()
-    console.print(f"[dim]{DISCLAIMER}[/dim]")
-    console.print(f"[dim]Reports: {result.report_dir}[/dim]")
+    console.print(DISCLAIMER, style="dim")
+    console.print(f"Reports: {result.report_dir}", style="dim")
 
 
 def _location_text(finding: Finding) -> str:

@@ -76,20 +76,46 @@ an export must never launch a second scan.
 export done a month later reports exactly what the scan recorded, including
 engine failures and `NOT_RUN` states.
 
-## ADR-012: Terminal output is ASCII-only
+## ADR-012: Terminal output is ASCII unless the terminal can render Unicode
+
+Status: **Accepted**. Amended after `TERMINAL_UI_DESIGN.md` was added.
+
+**Decision.** Glyph choice is a runtime capability check, not a fixed style.
+Unicode box/spinner glyphs are used only when the stream **is a TTY** and its
+encoding can represent them. Otherwise ASCII: `+--+` borders, `[....]` progress.
+Bar/chart and table borders follow the same switch. Text written to a redirected
+stream or a pipe is always plain ASCII.
+
+**Context.** The design document asks for Unicode spinners and progress bars with
+an ASCII fallback. On Windows, Rich's legacy console renderer encodes via cp1252,
+where U+2014 becomes byte `0x97` and U+2500-family box glyphs cannot be encoded at
+all — both were observed during Phase 1 verification. The condition is therefore
+`isatty() AND encoding-can-represent`, because a cp1252 console is a TTY that
+still cannot render the glyphs.
+
+**Consequences.** `securion.terminal.supports_unicode` and `table_box` drive the
+choice; `configure_typer_boxes` switches Typer's help panel between `ROUNDED` and
+`ASCII`. A regression test asserts ASCII-only output when stdout is not a TTY.
+Rich's `safe_box` alone is insufficient — it only swaps one Unicode set for
+another — so the panel constructor is wrapped.
+
+## ADR-014: Presentation is a separate layer from scanning
 
 Status: **Accepted**.
 
-**Decision.** Text written to the terminal uses ASCII punctuation. Non-ASCII is
-permitted in HTML reports, where the charset is declared as UTF-8.
+**Decision.** `securion/terminal.py` owns theme, capability detection, status
+labels and the banner. Services receive a `Console` and structured records; they
+never decide whether a scan succeeded. Status is rendered through
+`status_text(state)`, which maps an engine state to a **label plus** a colour, so
+"NOT RUN" and "DONE" cannot be confused on a monochrome terminal.
 
-**Context.** On Windows, Rich's legacy console renderer encodes via cp1252, where
-U+2014 (em dash) becomes byte `0x97` and displays as mojibake. This was observed
-during Phase 1 verification.
+**Context.** `TERMINAL_UI_DESIGN.md` section 11 requires presentation to be
+separate from engines, and section 10 forbids colour as the only signal.
 
-**Consequences.** Slightly plainer terminal prose, a regression test that asserts
-ASCII-only help/version/doctor/menu output, and no reliance on the user's code
-page.
+**Consequences.** An unmapped state renders verbatim (upper-cased) rather than
+being coerced into a known-good label, so a new engine state shows up honestly
+instead of looking like a pass. `--no-color`, `--quiet` and `--no-banner` are
+global options resolved once into a `Session` object.
 
 ## ADR-013: Non-TTY invocation prints help instead of prompting
 
