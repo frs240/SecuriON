@@ -1,0 +1,48 @@
+# Authorization scope example.
+#
+# This file is the central security boundary: it lists the hosts SecuriON may
+# contact, the limits it must respect, and the categories it may and may not
+# exercise. Validate with:
+#   securion scope validate --file ./authorized-scope.yaml
+#
+# The host below is illustrative. Replace it with a target you own or are
+# explicitly authorized to test. Never point this at systems you do not control.
+
+authorization:
+  # Active testing is refused unless this is true AND expires_at is in the future.
+  acknowledged: true
+  owner: "Project owner / organization"
+  purpose: "Authorized assessment of the local lab application"
+  expires_at: "2026-12-31T23:59:00Z" # must include a timezone
+
+targets:
+  - scheme: "http" # http or https
+    host: "127.0.0.1"
+    ports: [8000]
+    path_prefixes: ["/"] # "/" authorizes the whole host
+    include_subdomains: false
+
+exclusions:
+  hosts: ["payments-provider.example"]
+  paths: ["/admin/destructive-operation"]
+
+limits:
+  max_requests: 500
+  max_concurrency: 2
+  requests_per_second: 1
+  max_duration_seconds: 900
+  max_redirects: 3
+
+allowed_categories:
+  - passive_http
+  - headers
+  - tls
+
+# These categories can never be enabled, in this file or any other. Listing one
+# in allowed_categories makes the scope invalid rather than permissive.
+forbidden_categories:
+  - denial_of_service
+  - brute_force
+  - credential_stuffing
+  - destructive_actions
+  - data_exfiltration

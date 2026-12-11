@@ -1,0 +1,41 @@
+"""Root help text, including the exit-code contract (CLI_AND_DATA_CONTRACTS.md)."""
+
+from __future__ import annotations
+
+from securion.core.exit_codes import EXIT_CODE_HELP
+
+ROOT_HELP = f"""
+SecuriON - unified web & Android application security assessment CLI.
+
+Interactive mode
+  Run `securion` with no arguments in a terminal to open the menu:
+    [1] Web Application Pentest
+    [2] Mobile Application Pentest
+    [0] Exit
+  Outside a terminal, help is printed instead of prompting.
+
+Illustrative assessment commands (each reports NOT_IMPLEMENTED until its phase):
+  securion web scan --url https://staging.example.test --profile passive
+  securion api scan --base-url https://api.staging.example.test --profile passive
+  securion code scan --path ./repository --profile static
+  securion mobile scan --apk ./app-debug.apk --profile static
+  securion mobile source --path ./android-project --profile static
+  securion mobile runtime --package com.example.app --device emulator-5554
+
+Available now (Phase 1)
+  securion doctor
+  securion config validate --file ./securion.yaml
+  securion scope validate --file ./authorized-scope.yaml
+  securion scan list
+  securion report show SCAN_ID
+  securion report export SCAN_ID --format html|json
+  securion report demo
+
+Available commands
+  {{COMMANDS}}
+
+{EXIT_CODE_HELP}
+
+A clean scan does not prove the target is secure: results only describe the
+checks actually executed.
+""".strip()

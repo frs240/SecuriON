@@ -1,0 +1,310 @@
+"""CLI behaviour tests (CLI_UX_SPEC.md section 11, IMPLEMENTATION_PLAN Phase 1)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from securion.interactive import MENU_ENTRIES, render_menu
+from securion.main import app
+
+runner = CliRunner()
+
+VALID_SCOPE: dict[str, Any] = {
+    "authorization": {
+        "acknowledged": True,
+        "owner": "Lab owner",
+        "purpose": "Authorized lab assessment",
+        "expires_at": "2099-12-31T23:59:00Z",
+    },
+    "targets": [{"scheme": "http", "host": "127.0.0.1", "ports": [8000], "path_prefixes": ["/"]}],
+    "exclusions": {"hosts": [], "paths": []},
+    "limits": {"max_requests": 100, "max_concurrency": 1, "requests_per_second": 1},
+}
+
+
+def write_yaml(path: Path, payload: dict[str, Any]) -> Path:
+    path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+    return path
+
+
+class TestBasicCommands:
+    def test_help_exits_zero(self) -> None:
+        result = runner.invoke(app, ["--help"])
+        assert result.exit_code == 0
+
+    def test_help_documents_exit_codes(self) -> None:
+        result = runner.invoke(app, ["--help"])
+        assert "Exit codes" in result.stdout
+
+    def test_version_prints_version(self) -> None:
+        from securion import __version__
+
+        result = runner.invoke(app, ["--version"])
+        assert result.exit_code == 0
+        assert __version__ in result.stdout
+
+    def test_unknown_command_exits_two(self) -> None:
+        result = runner.invoke(app, ["definitely-not-a-command"])
+        assert result.exit_code == 2
+
+
+class TestDoctor:
+    def test_doctor_runs_without_optional_tools(self, tmp_path: Path) -> None:
+        """Absent external engines must be reported, never fatal (PRD FR-02)."""
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path)])
+        assert result.exit_code == 0, result.stdout
+
+    def test_doctor_reports_python_and_os(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path)])
+        assert "Python" in result.stdout
+        assert "Platform" in result.stdout or "OS" in result.stdout
+
+    def test_doctor_flags_absent_engines_as_not_available(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path)])
+        lowered = result.stdout.lower()
+        assert "zap" in lowered
+        assert "mobsf" in lowered
+        assert "not" in lowered
+
+    def test_doctor_reports_database_health(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path)])
+        assert "database" in result.stdout.lower()
+
+    def test_doctor_json_format_is_machine_readable(self, tmp_path: Path) -> None:
+        import json
+
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
+        assert result.exit_code == 0
+        payload = json.loads(result.stdout)
+        assert "python" in payload
+        assert "adapters" in payload
+
+
+class TestConfigValidate:
+    def test_valid_config_exits_zero(self, tmp_path: Path) -> None:
+        path = tmp_path / "securion.yaml"
+        path.write_text("logging:\n  level: DEBUG\n", encoding="utf-8")
+        result = runner.invoke(app, ["config", "validate", "--file", str(path)])
+        assert result.exit_code == 0
+
+    def test_invalid_config_exits_two_with_reason(self, tmp_path: Path) -> None:
+        path = tmp_path / "securion.yaml"
+        path.write_text("typo_key: 1\n", encoding="utf-8")
+        result = runner.invoke(app, ["config", "validate", "--file", str(path)])
+        assert result.exit_code == 2
+        assert "typo_key" in result.stdout
+
+    def test_plaintext_secret_rejected_with_guidance(self, tmp_path: Path) -> None:
+        path = tmp_path / "securion.yaml"
+        path.write_text("zap:\n  api_key: SUPERSECRET\n", encoding="utf-8")
+        result = runner.invoke(app, ["config", "validate", "--file", str(path)])
+        assert result.exit_code == 2
+        assert "plaintext" in result.stdout.lower()
+
+
+class TestScopeValidate:
+    def test_valid_scope_exits_zero(self, tmp_path: Path) -> None:
+        path = write_yaml(tmp_path / "scope.yaml", VALID_SCOPE)
+        result = runner.invoke(app, ["scope", "validate", "--file", str(path)])
+        assert result.exit_code == 0
+
+    def test_missing_authorization_exits_two(self, tmp_path: Path) -> None:
+        payload = dict(VALID_SCOPE)
+        payload.pop("authorization")
+        path = write_yaml(tmp_path / "scope.yaml", payload)
+        result = runner.invoke(app, ["scope", "validate", "--file", str(path)])
+        assert result.exit_code == 2
+
+    def test_contradictory_scope_exits_two(self, tmp_path: Path) -> None:
+        payload = dict(VALID_SCOPE)
+        payload["exclusions"] = {"hosts": ["127.0.0.1"], "paths": []}
+        path = write_yaml(tmp_path / "scope.yaml", payload)
+        result = runner.invoke(app, ["scope", "validate", "--file", str(path)])
+        assert result.exit_code == 2
+
+    def test_nonexistent_scope_file_exits_two(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["scope", "validate", "--file", str(tmp_path / "absent.yaml")])
+        assert result.exit_code == 2
+
+
+class TestDemoScanAndReports:
+    def _demo(self, tmp_path: Path) -> str:
+        result = runner.invoke(app, ["report", "demo", "--data-dir", str(tmp_path)])
+        assert result.exit_code == 0, result.stdout
+        return result.stdout.strip().splitlines()[0]
+
+    def test_demo_creates_scan_and_reports(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["report", "demo", "--data-dir", str(tmp_path)])
+        assert result.exit_code == 0
+        assert list((tmp_path / "reports").rglob("index.html"))
+        assert list((tmp_path / "reports").rglob("report.json"))
+
+    def test_scan_list_empty_exits_zero(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["scan", "list", "--data-dir", str(tmp_path)])
+        assert result.exit_code == 0
+
+    def test_scan_list_shows_created_scan(self, tmp_path: Path) -> None:
+        scan_id = self._demo(tmp_path)
+        result = runner.invoke(app, ["scan", "list", "--data-dir", str(tmp_path)])
+        assert scan_id in result.stdout
+
+    def test_report_show_unknown_scan_exits_two(self, tmp_path: Path) -> None:
+        result = runner.invoke(
+            app,
+            ["report", "show", "00000000-0000-0000-0000-000000000000", "--data-dir", str(tmp_path)],
+        )
+        assert result.exit_code == 2
+
+    def test_report_show_displays_locations_and_status(self, tmp_path: Path) -> None:
+        scan_id = self._demo(tmp_path)
+        result = runner.invoke(app, ["report", "show", scan_id, "--data-dir", str(tmp_path)])
+        assert result.exit_code == 0
+        assert scan_id in result.stdout
+        assert "does not prove" in result.stdout.lower()
+
+    def test_report_export_json_matches_stored_scan(self, tmp_path: Path) -> None:
+        import json
+
+        scan_id = self._demo(tmp_path)
+        out = tmp_path / "out"
+        result = runner.invoke(
+            app,
+            [
+                "report",
+                "export",
+                scan_id,
+                "--format",
+                "json",
+                "--out",
+                str(out),
+                "--data-dir",
+                str(tmp_path),
+            ],
+        )
+        assert result.exit_code == 0, result.stdout
+        payload = json.loads((out / "report.json").read_text(encoding="utf-8"))
+        assert payload["scan"]["scan_id"] == scan_id
+
+    def test_report_export_html(self, tmp_path: Path) -> None:
+        scan_id = self._demo(tmp_path)
+        out = tmp_path / "out"
+        result = runner.invoke(
+            app,
+            [
+                "report",
+                "export",
+                scan_id,
+                "--format",
+                "html",
+                "--out",
+                str(out),
+                "--data-dir",
+                str(tmp_path),
+            ],
+        )
+        assert result.exit_code == 0, result.stdout
+        assert "does not prove the target is secure" in (out / "index.html").read_text(
+            encoding="utf-8"
+        )
+
+
+class TestNotImplementedCommands:
+    """Phase 1 must never pretend to scan (AGENTS.md Phase 1 scope)."""
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["web", "scan", "--url", "http://127.0.0.1:8000"],
+            ["api", "scan", "--base-url", "http://127.0.0.1:8000"],
+            ["code", "scan", "--path", "."],
+            ["mobile", "scan", "--apk", "./app.apk"],
+            ["mobile", "source", "--path", "."],
+            ["mobile", "runtime", "--package", "com.example.app"],
+        ],
+    )
+    def test_assessment_commands_report_not_implemented(
+        self, args: list[str], tmp_path: Path
+    ) -> None:
+        result = runner.invoke(app, [*args, "--data-dir", str(tmp_path)])
+        assert result.exit_code == 3
+        assert "not implemented" in result.stdout.lower()
+
+    def test_not_implemented_message_names_the_phase(self, tmp_path: Path) -> None:
+        result = runner.invoke(
+            app, ["web", "scan", "--url", "http://127.0.0.1:8000", "--data-dir", str(tmp_path)]
+        )
+        assert "phase" in result.stdout.lower()
+
+
+class TestInteractiveMenu:
+    def test_menu_has_exactly_two_assessment_choices(self) -> None:
+        assert len(MENU_ENTRIES) == 3
+        keys = [entry.key for entry in MENU_ENTRIES]
+        assert keys == ["1", "2", "0"]
+
+    def test_menu_labels_match_specification(self) -> None:
+        labels = [entry.label for entry in MENU_ENTRIES]
+        assert labels == [
+            "Web Application Pentest",
+            "Mobile Application Pentest",
+            "Exit",
+        ]
+
+    def test_menu_omits_forbidden_top_level_entries(self) -> None:
+        text = render_menu()
+        for forbidden in ("API", "Source-code", "Dependency", "Secrets", "History", "Doctor"):
+            assert forbidden not in text
+
+    def test_no_args_without_tty_prints_help(self) -> None:
+        """CI must never hang on a prompt (CLI_UX_SPEC section 11)."""
+        result = runner.invoke(app, [])
+        assert "Usage" in result.stdout or "Exit codes" in result.stdout
+
+    def test_no_args_without_tty_does_not_prompt(self) -> None:
+        """Help text may list the menu, but must not wait for input."""
+        result = runner.invoke(app, [])
+        assert "Select" not in result.stdout
+        assert result.exit_code == 0
+
+
+class TestExitCodeContract:
+    def test_findings_are_reported_with_their_own_exit_code(self, tmp_path: Path) -> None:
+        """Exit code 1 signals findings; it is never conflated with an error."""
+        from securion.core.exit_codes import ExitCode
+
+        assert ExitCode.OK == 0
+        assert ExitCode.FINDINGS == 1
+        assert ExitCode.INVALID_INPUT == 2
+        assert ExitCode.MISSING_DEPENDENCY == 3
+        assert ExitCode.ENGINE_ERROR == 4
+        assert ExitCode.CANCELLED == 5
+        assert ExitCode.INTERNAL_ERROR == 6
+
+
+class TestTerminalOutputIsPortable:
+    """The legacy Windows console encodes to cp1252, where non-ASCII punctuation
+    renders as mojibake. Terminal-facing output therefore stays ASCII."""
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["--help"],
+            ["--version"],
+            ["doctor"],
+            [],
+        ],
+    )
+    def test_output_is_ascii(self, args: list[str], tmp_path: Path) -> None:
+        argv = [*args, "--data-dir", str(tmp_path)] if args == ["doctor"] else args
+        result = runner.invoke(app, argv)
+        offenders = sorted({c for c in result.stdout if ord(c) > 127})
+        assert not offenders, f"non-ASCII characters in output: {offenders}"
+
+    def test_menu_render_is_ascii(self) -> None:
+        offenders = sorted({c for c in render_menu() if ord(c) > 127})
+        assert not offenders, f"non-ASCII characters in menu: {offenders}"

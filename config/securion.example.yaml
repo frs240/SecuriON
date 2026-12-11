@@ -1,0 +1,39 @@
+# SecuriON configuration example.
+#
+# Copy to `securion.yaml` and edit. Validate with:
+#   securion config validate --file ./securion.yaml
+#
+# Never put a credential in this file: SecuriON rejects plaintext secrets and
+# expects an environment-variable indirection instead (see `api_key_env`).
+
+default_profile: passive
+
+# Where scans, evidence and reports are stored. Defaults to the per-user data
+# directory for your OS. Paths may be relative or absolute.
+# data_dir: ~/.local/share/securion
+# evidence_dir: ~/.local/share/securion/evidence
+# reports_dir: ~/.local/share/securion/reports
+
+logging:
+  level: INFO # DEBUG | INFO | WARNING | ERROR | CRITICAL
+  redact: true # keep true: masks secrets before they reach a log sink
+  # file: ./securion.log
+
+# OWASP ZAP adapter. Not implemented yet (Phase 3); enabled has no effect yet.
+zap:
+  enabled: false
+  # executable: C:\Program Files\ZAP\Zed Attack Proxy\zap.bat
+  api_url: http://127.0.0.1:8080
+  # api_key_env: SECURION_ZAP_KEY
+
+# MobSF adapter. Not implemented yet (Phase 4); enabled has no effect yet.
+mobsf:
+  enabled: false
+  api_url: http://127.0.0.1:8000
+  # api_key_env: SECURION_MOBSF_KEY
+
+# Adapter IDs that a scan may use. Empty means "whatever the phase provides".
+enabled_adapters: []
+
+# Keep true: sanitise evidence before it is stored or exported.
+redact_evidence: true
