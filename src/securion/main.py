@@ -20,6 +20,7 @@ from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
 from securion.services import code_scan as code_scan_service
 from securion.services import demo, doctor, reports
+from securion.services import web_scan as web_scan_service
 from securion.terminal import (
     banner,
     configure_typer_boxes,
@@ -359,20 +360,87 @@ def _not_implemented(feature: str, phase: str, *, pause: bool = False) -> None:
 @web_app.command("scan")
 def web_scan(
     url: Annotated[str, typer.Option("--url", help="Target URL.")],
+    scope: Annotated[
+        Path | None,
+        typer.Option("--scope", help="Authorization scope file. Required: no scope, no scan."),
+    ] = None,
     profile: Annotated[
-        str, typer.Option("--profile", help="static|passive|standard|custom.")
+        str, typer.Option("--profile", help="passive (default) or standard.")
     ] = "passive",
-    scope: Annotated[Path | None, typer.Option("--scope", help="Authorization scope file.")] = None,
     confirm_authorized: Annotated[
         bool,
-        typer.Option("--confirm-authorized", help="Acknowledge authorization for active tests."),
+        typer.Option(
+            "--confirm-authorized",
+            help="Acknowledge authorization. Required for 'standard'; never bypasses scope.",
+        ),
     ] = False,
-    source: Annotated[Path | None, typer.Option("--source", help="Web source directory.")] = None,
+    source: Annotated[
+        Path | None, typer.Option("--source", help="Optional web source directory to analyze too.")
+    ] = None,
+    adapters: Annotated[
+        str | None, typer.Option("--adapters", help="Comma-separated adapter ids.")
+    ] = None,
+    tls: Annotated[
+        bool,
+        typer.Option(
+            "--tls",
+            help="Also assess TLS (https targets). Recorded NOT RUN when the probe fails.",
+        ),
+    ] = False,
     data_dir: DataDirOpt = None,
+    format: FormatOpt = "table",
 ) -> None:
-    """Assess a web application URL (Phase 3)."""
-    _ = (url, profile, scope, confirm_authorized, source, data_dir)
-    _not_implemented("Web application assessment", "Phase 3")
+    """Assess a running web application's HTTP security configuration.
+
+    Every request is authorized by the scope file. An out-of-scope redirect is
+    refused, not followed. No payload is sent: this is observation only.
+    """
+    if scope is None:
+        console.print(
+            "A scope file is required for web assessment: --scope PATH. "
+            "No scope, no network request."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    resolved_data_dir = _data_dir(data_dir)
+    options = web_scan_service.WebScanOptions(
+        url=url,
+        scope_path=scope.expanduser().resolve(),
+        profile=profile,
+        source=source.expanduser().resolve() if source is not None else None,
+        confirm_authorized=confirm_authorized,
+        adapters=tuple(_split_csv(adapters)),
+        tls=tls,
+    )
+
+    try:
+        result, _report_dir, audit_log = web_scan_service.execute(options, resolved_data_dir)
+    except web_scan_service.WebScanError as exc:
+        console.print(str(exc))
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+    except KeyboardInterrupt:
+        console.print("Cancelled. Partial results, if any, were saved.")
+        raise typer.Exit(ExitCode.CANCELLED) from None
+
+    SESSION.json_output = format == "json"
+    stored = reports.load(resolved_data_dir, result.scan.scan_id)
+
+    if format == "json":
+        if stored is not None:
+            document = json.loads(reports.render_json_document(stored))
+            # `stored` was loaded after persistence, so it already carries the log;
+            # this keeps the live view identical if persistence is ever skipped.
+            document["scan"]["audit_log"] = audit_log
+            console.print_json(json.dumps(document))
+    else:
+        _print_banner(format)
+        if stored is not None:
+            reports.render_summary(console, stored)
+            if audit_log:
+                console.print()
+                console.print(f"Requests made: {len(audit_log)}", style="dim")
+
+    raise typer.Exit(_scan_exit_code(result))
 
 
 @api_app.command("scan")

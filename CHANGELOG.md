@@ -6,6 +6,42 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — Phase 3: passive web assessment
+
+- Scope-limited HTTP client: every request authorized before a socket opens, every
+  redirect hop re-authorized, urllib's own redirect follower disabled so a redirect
+  cannot bypass the gate, request budget, rate limit, duration cap, timeouts,
+  cancellation, and an audit log that records method/URL/status but never header values.
+- DNS pinning: the client resolves once and connects to the address the gate approved.
+- TLS: verifying client context (never weakened) plus a separate probe that reports
+  version, cipher, certificate expiry, hostname match, chain verification and
+  legacy-protocol support.
+- Passive checks: HSTS, CSP (including `unsafe-inline` and wildcard sources),
+  `X-Content-Type-Options`, clickjacking, `Referrer-Policy`, technology disclosure,
+  session-cookie attributes and CORS policy.
+- `securion web scan --url ... --scope ... [--tls] [--source DIR]`, requiring a scope
+  file. `standard` additionally requires `--confirm-authorized`; neither bypasses scope.
+- Checks that ran are recorded separately from checks that found nothing, so a report
+  never implies an untested area is clean.
+- Audit log persisted with the scan and exported in `report.json`.
+- 624 tests as of Phase 3.
+
+### Fixed
+
+- A redirect hop charged the request budget twice, halving every effective budget.
+- AES-128-GCM was reported as a weak cipher. Cipher strength is now judged from the
+  suite name; bit count alone cannot distinguish AES-128 from RC4.
+- Every certificate verification failure was attributed to a hostname mismatch. The
+  probe now records OpenSSL's own reason and the finding names the real cause.
+
+### Notes
+
+- OWASP ZAP is **not** integrated: it is not installed in this environment, and the
+  project does not claim an integration it cannot execute. See
+  `docs/PHASE3_NOTES.md` section 5.
+- No active tests are implemented. `standard` adds an authorization requirement but not
+  yet any active checks.
+
 ### Added — Phase 2: source-code assessment
 
 - Adapter contract and registry: every external engine sits behind a typed
@@ -37,10 +73,11 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Notes
 
-- Web/API (ZAP) and Android (MobSF) adapters remain unimplemented; those commands
-  exit `3` with `NOT IMPLEMENTED` and simulate nothing.
+- Android (MobSF) and API adapters remain unimplemented; those commands exit `3` with
+  `NOT IMPLEMENTED` and simulate nothing.
 - Dependency findings carry `severity: unknown` because pip-audit publishes no
-  severity. See `docs/PHASE2_NOTES.md` section 5 for all limitations.
+  severity. See `docs/PHASE2_NOTES.md` section 5 and `docs/PHASE3_NOTES.md` section 5
+  for all limitations.
 
 ## [0.1.0] - 2026-12-11
 

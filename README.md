@@ -7,14 +7,13 @@ web applications, APIs, Android applications, and their source code: external sc
 SecuriON-owned checks, with consistent scope management, a normalized finding model, evidence
 handling, validation state, and HTML/JSON reporting.
 
-> **Status: Phase 2 — source-code assessment.** Phase 1 delivered the foundation (CLI,
-> `doctor`, configuration and scope validation, data model, SQLite persistence, reporting).
-> Phase 2 adds real scanner adapters and `securion code scan`.
+> **Status: Phase 3 — passive web assessment.**
 >
-> **Implemented:** static analysis (Semgrep 1.189.0), secret detection (built-in), dependency
-> audit (pip-audit 2.10.1).
-> **Not implemented:** web/API assessment (Phase 3), Android APK and source assessment
-> (Phase 4), runtime testing (Phase 5). Those commands still exit `3` with
+> **Implemented:** static analysis (Semgrep 1.189.0), secret detection (built-in),
+> dependency audit (pip-audit 2.10.1), and passive web assessment with scope
+> enforcement, redirect revalidation and TLS inspection.
+> **Not implemented:** OWASP ZAP, active/bounded web tests, Android APK and source
+> assessment (Phase 4), runtime testing (Phase 5). Those commands still exit `3` with
 > `NOT IMPLEMENTED`; nothing is simulated.
 
 ## Install
@@ -56,6 +55,7 @@ securion                       # interactive menu (TTY only)
 | `securion config validate --file PATH` | Validate a config file |
 | `securion scope validate --file PATH` | Validate a scope/authorization file |
 | **`securion code scan --path DIR`** | **Assess source code (Phase 2)** |
+| **`securion web scan --url URL --scope FILE`** | **Assess a running web app (Phase 3)** |
 | `securion scan list` | List persisted scans |
 | `securion report show SCAN_ID` | Terminal summary from stored results |
 | `securion report export SCAN_ID --format html\|json` | Export from stored results |
@@ -106,6 +106,48 @@ else. SecuriON never modifies your dependencies.
 
 Reports are written to `<data-dir>/reports/<scan-id>/`: `index.html`,
 `report.json`, `metadata.json`, and `raw/<adapter>/` with the engine's own output.
+
+## Web assessment
+
+```bash
+securion web scan --url http://127.0.0.1:8000 --scope ./authorized-scope.yaml
+securion web scan --url https://staging.example.test --scope ./scope.yaml --tls
+securion web scan --url http://127.0.0.1:8000 --scope ./scope.yaml --source ./web-app
+```
+
+| Option | Effect |
+|---|---|
+| `--url URL` | Target URL (required) |
+| `--scope FILE` | Authorization scope (**required**: no scope, no request) |
+| `--profile` | `passive` (default) or `standard` |
+| `--confirm-authorized` | Required for `standard`; never bypasses scope |
+| `--tls` | Also assess TLS (https targets) |
+| `--source DIR` | Also run SAST over the app's repository |
+| `--format` | `table` (default) or `json` |
+
+What it checks, passively — it sends GET requests and changes no state:
+
+- HSTS presence and lifetime, CSP presence plus `unsafe-inline` and wildcard sources
+- `X-Content-Type-Options`, clickjacking protection, `Referrer-Policy`
+- server technology and version disclosure
+- session cookie `HttpOnly` / `Secure` / `SameSite`
+- CORS wildcard, and the wildcard-plus-credentials combination
+- TLS version, cipher, certificate expiry, hostname match and chain verification
+
+### The scope gate is enforced, not advisory
+
+Every request is authorized before a socket opens. **Every redirect hop is
+re-authorized**, and a redirect to another host is refused rather than followed —
+including a redirect toward a metadata address such as `169.254.169.254`. Request
+budget, rate limit and duration limits come from the scope file, and a refused request
+does not consume budget.
+
+TLS verification is never disabled for client traffic. The TLS probe reads a
+certificate a verifying client would reject using a separate, narrowly scoped context,
+and reports `verified=False` with OpenSSL's own reason rather than claiming success.
+
+An engine or probe that could not run is reported `NOT RUN` with the reason, never as
+a pass. A scan in which nothing ran exits `4`, not `0`.
 
 ## Interactive menu
 
@@ -178,7 +220,7 @@ The product specification lives in [`securion-blueprint/`](securion-blueprint/):
 - [`docs/ADR.md`](securion-blueprint/docs/ADR.md)
 - [`docs/REFERENCES.md`](securion-blueprint/docs/REFERENCES.md)
 
-Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md).
+Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md), [`docs/PHASE3_NOTES.md`](docs/PHASE3_NOTES.md).
 
 ## Development
 

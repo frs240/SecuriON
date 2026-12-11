@@ -53,6 +53,10 @@ class Scan(BaseModel):
     limitations: list[str] = Field(default_factory=list)
     summary: dict[str, Any] = Field(default_factory=dict)
 
+    #: Requests the scan made, for a network scan: method, url, status, timing.
+    #: Never header values — this is exported into reports.
+    audit_log: list[dict[str, Any]] = Field(default_factory=list)
+
     @field_validator("created_at", "started_at", "finished_at")
     @classmethod
     def _require_tz(cls, value: datetime | None) -> datetime | None:

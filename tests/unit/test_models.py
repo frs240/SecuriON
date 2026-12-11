@@ -264,3 +264,34 @@ class TestScan:
         assert summary.by_severity["critical"] == 0
         assert summary.by_validation["confirmed"] == 1
         assert summary.total == 2
+
+
+class TestScanAuditLog:
+    """The audit log is part of the persisted scan record: it is the evidence that
+    a web scan stayed inside its scope (THREAT_MODEL_AND_SAFETY.md section 5)."""
+
+    def test_scan_starts_with_an_empty_audit_log(self) -> None:
+        scan = Scan(target_type=TargetType.CODEBASE, target_display="./r", profile="static")
+        assert scan.audit_log == []
+
+    def test_audit_log_survives_a_round_trip(self) -> None:
+        scan = Scan(target_type=TargetType.WEB, target_display="http://x/", profile="passive")
+        scan.audit_log = [
+            {
+                "method": "GET",
+                "url": "http://x/",
+                "status": 200,
+                "elapsed_seconds": 0.01,
+                "redirect_hops": 0,
+            }
+        ]
+        restored = Scan(**scan.model_dump(mode="json"))
+        assert restored.audit_log[0]["url"] == "http://x/"
+
+    def test_audit_log_entries_carry_no_header_values(self) -> None:
+        """A request log must be safe to export."""
+        scan = Scan(target_type=TargetType.WEB, target_display="http://x/", profile="passive")
+        scan.audit_log = [{"method": "GET", "url": "http://x/", "status": 200}]
+        allowed = {"method", "url", "status", "elapsed_seconds", "redirect_hops"}
+        for entry in scan.audit_log:
+            assert set(entry) <= allowed

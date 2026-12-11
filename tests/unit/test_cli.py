@@ -219,7 +219,6 @@ class TestNotImplementedCommands:
     @pytest.mark.parametrize(
         "args",
         [
-            ["web", "scan", "--url", "http://127.0.0.1:8000"],
             ["api", "scan", "--base-url", "http://127.0.0.1:8000"],
             ["mobile", "scan", "--apk", "./app.apk"],
             ["mobile", "source", "--path", "."],
@@ -254,9 +253,19 @@ class TestNotImplementedCommands:
         assert result.exit_code in {0, 1}, result.stdout
         assert "not implemented" not in result.stdout.lower()
 
-    def test_not_implemented_message_names_the_phase(self, tmp_path: Path) -> None:
+    def test_web_scan_left_the_not_implemented_set_in_phase_three(self, tmp_path: Path) -> None:
+        """Documented here so the Phase 1 contract stays traceable: the command now
+        requires a scope file rather than reporting NOT IMPLEMENTED."""
         result = runner.invoke(
             app, ["web", "scan", "--url", "http://127.0.0.1:8000", "--data-dir", str(tmp_path)]
+        )
+        assert result.exit_code == 2
+        assert "scope" in result.stdout.lower()
+        assert "not implemented" not in result.stdout.lower()
+
+    def test_not_implemented_message_names_the_phase(self, tmp_path: Path) -> None:
+        result = runner.invoke(
+            app, ["api", "scan", "--base-url", "http://127.0.0.1:8000", "--data-dir", str(tmp_path)]
         )
         assert "phase" in result.stdout.lower()
 

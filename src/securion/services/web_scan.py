@@ -1,0 +1,150 @@
+"""Web assessment service: authorization first, then a passive scan.
+
+The ordering is the point. Scope is loaded and validated, the profile is checked
+against it, and only then is an HTTP client built — so a refused scan never opens a
+socket.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from securion.core.orchestrator import OrchestrationResult, Orchestrator
+from securion.core.scope import PolicyGate, PolicyViolation, Profile, Scope
+from securion.net.http_client import HttpClient
+from securion.services import reports
+from securion.services.code_scan import relocate_raw_artifacts
+from securion.storage.repository import ScanRepository
+
+
+class WebScanError(ValueError):
+    """Input or policy problem that prevents a scan. Reported as exit 2."""
+
+
+@dataclass(frozen=True)
+class WebScanOptions:
+    url: str
+    scope_path: Path
+    profile: str = "passive"
+    source: Path | None = None
+    confirm_authorized: bool = False
+    adapters: tuple[str, ...] = ()
+    #: Run the TLS probe. Only meaningful for an https target; recorded as NOT_RUN
+    #: (never as a pass) when it cannot complete.
+    tls: bool = False
+
+
+ALLOWED_PROFILES = (Profile.PASSIVE, Profile.STANDARD)
+
+
+def validate(options: WebScanOptions) -> tuple[Scope, Profile]:
+    """Resolve the scope and confirm the profile is allowed. No network work."""
+    try:
+        scope = Scope.from_file(options.scope_path)
+    except ValueError as exc:
+        raise WebScanError(f"invalid scope: {exc}") from exc
+
+    try:
+        profile = Profile(options.profile)
+    except ValueError as exc:
+        allowed = ", ".join(p.value for p in ALLOWED_PROFILES)
+        raise WebScanError(
+            f"unknown profile {options.profile!r}; web assessment supports: {allowed}"
+        ) from exc
+
+    if profile not in ALLOWED_PROFILES:
+        raise WebScanError(
+            f"profile {profile.value!r} is not supported for web assessment; "
+            f"use one of: {', '.join(p.value for p in ALLOWED_PROFILES)}"
+        )
+
+    gate = PolicyGate(scope)
+    try:
+        gate.require_network_allowed(profile)
+        gate.check_url(options.url)
+    except PolicyViolation as exc:
+        raise WebScanError(str(exc)) from exc
+
+    # `--confirm-authorized` acknowledges intent; it never bypasses a scope check.
+    if profile is Profile.STANDARD and not options.confirm_authorized:
+        raise WebScanError(
+            "profile 'standard' requires --confirm-authorized to acknowledge that you "
+            "are authorized to test this target. The scope is still enforced."
+        )
+
+    if options.source is not None and not options.source.is_dir():
+        raise WebScanError(f"source path is not a directory: {options.source}")
+
+    return scope, profile
+
+
+def execute(
+    options: WebScanOptions, data_dir: Path
+) -> tuple[OrchestrationResult, Path, list[dict[str, Any]]]:
+    """Run a web scan, persist it, and export the reports.
+
+    Returns the result, its report directory, and the request audit log. The audit
+    log is returned rather than rebuilt because only the client that issued the
+    requests knows what they were; a reconstructed log would be empty and would
+    misrepresent a scan as having made no requests.
+    """
+    scope, profile = validate(options)
+
+    # A fresh gate and client per scan: budget and audit state belong to the run.
+    gate = PolicyGate(scope)
+    client = HttpClient(gate, profile=profile, timeout=10.0)
+
+    pending_raw = data_dir / "reports" / "__pending_raw__"
+    orchestrator = Orchestrator()
+    result = orchestrator.run_web_scan(
+        url=options.url,
+        client=client,
+        profile=profile,
+        source=options.source,
+        adapter_ids=list(options.adapters) or None,
+        raw_root=pending_raw,
+        assess_tls=options.tls,
+    )
+
+    report_dir = data_dir / "reports" / result.scan.scan_id
+    relocate_raw_artifacts(result, pending_raw, report_dir / "raw")
+
+    db = reports.open_database(data_dir)
+    try:
+        Orchestrator.persist(result, ScanRepository(db))
+    finally:
+        db.close()
+
+    stored = reports.load(data_dir, result.scan.scan_id)
+    if stored is not None:
+        reports.write_metadata(stored)
+        reports.export(stored, "html")
+        reports.export(stored, "json")
+
+    result.scan.audit_log = audit_payload(client)  # type: ignore[attr-defined]
+    return result, report_dir, audit_payload(client)
+
+
+def audit_payload(client: HttpClient) -> list[dict[str, Any]]:
+    """The request log, safe to place in a report: no header values."""
+    return [
+        {
+            "method": entry.method,
+            "url": entry.url,
+            "status": entry.status,
+            "elapsed_seconds": round(entry.elapsed_seconds, 3),
+            "redirect_hops": entry.redirect_hops,
+        }
+        for entry in client.audit_log
+    ]
+
+
+__all__ = [
+    "WebScanError",
+    "WebScanOptions",
+    "audit_payload",
+    "execute",
+    "validate",
+]

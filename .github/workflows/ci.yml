@@ -73,6 +73,10 @@ jobs:
       - name: Real-engine tests
         run: python -m pytest -m engine
 
+      - name: Verify the web scan against a local server
+        shell: bash
+        run: python scripts/verify_web_scan.py
+
       - name: End-to-end scan of the vulnerable fixture
         shell: bash
         run: |

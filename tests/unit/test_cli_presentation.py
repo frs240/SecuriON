@@ -85,7 +85,9 @@ class TestStatusPresentation:
 
 class TestNotImplementedUsesThePresentationLayer:
     def test_message_carries_a_status_word(self, tmp_path: Path) -> None:
-        result = run(["web", "scan", "--url", "http://127.0.0.1:8000", "--data-dir", str(tmp_path)])
+        result = run(
+            ["api", "scan", "--base-url", "http://127.0.0.1:8000", "--data-dir", str(tmp_path)]
+        )
         assert result.exit_code == 3
         assert "NOT IMPLEMENTED" in result.stdout.upper()
 
@@ -93,9 +95,9 @@ class TestNotImplementedUsesThePresentationLayer:
         result = run(
             [
                 "--no-color",
-                "web",
+                "api",
                 "scan",
-                "--url",
+                "--base-url",
                 "http://127.0.0.1:8000",
                 "--data-dir",
                 str(tmp_path),

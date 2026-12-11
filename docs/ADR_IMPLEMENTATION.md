@@ -208,3 +208,75 @@ success.
 status `failed` and an explicit limitation line, never `0`. A scan that genuinely
 ran and found nothing stays `completed` with exit `0`; the report carries the
 disclaimer that this does not prove the target is secure.
+
+## ADR-019: The HTTP client cannot exist without a policy gate
+
+Status: **Accepted**.
+
+**Decision.** `HttpClient.__init__` requires a `PolicyGate`. There is no constructor
+that produces a client without one, and urllib's own redirect follower is replaced.
+
+**Context.** `ARCHITECTURE.md` section 4 requires every network adapter to receive a
+scope-limited client rather than a raw HTTP client. Enforcing that by convention would
+mean one careless adapter silently bypassing the boundary. Redirects are the specific
+hole: urllib follows them internally, which would step outside the gate.
+
+**Consequences.** A web check cannot reach an unauthorized host even if it tries.
+Every hop is revalidated, and a redirect to a metadata address such as
+`169.254.169.254` is recorded and refused rather than followed. Budget is charged in
+exactly one place (`check_url`), because charging on both the request and the redirect
+check halved the effective budget — a bug this phase found and fixed.
+
+## ADR-020: TLS verification is never disabled for client traffic
+
+Status: **Accepted**.
+
+**Decision.** `build_client_ssl_context()` verifies certificates, checks hostnames and
+requires TLS 1.2 or newer. It is the only context built for outbound traffic. The TLS
+*probe* uses a separate, function-scoped non-verifying context whose only job is to read
+the certificate a verifying client would reject.
+
+**Context.** `AGENTS.md` forbids weakening TLS verification globally, and
+`SECURITY_TEST_MATRIX.md` requires TLS assessment. These pull in opposite directions:
+you cannot inspect a bad certificate by verifying it.
+
+**Consequences.** Assessment and assessment *of* TLS are separated. A finding states
+`verified=False` and quotes OpenSSL's own reason; it never claims the tool accepted a
+certificate. The one non-verifying context lives in `_read_unverified`, is never used
+to fetch application data, and is called out in `docs/PHASE3_NOTES.md` section 5 as the
+place to look during a security audit of SecuriON itself.
+
+## ADR-021: Passive checks verify by default; active tests need authorization
+
+Status: **Accepted**.
+
+**Decision.** `passive` is the default profile and can be run with an acknowledged
+scope. `standard` requires `--confirm-authorized` in addition. Neither bypasses the
+scope gate.
+
+**Context.** `CLI_AND_DATA_CONTRACTS.md` requires explicit authorization for active
+tests, and `PROFILE` definitions in `ARCHITECTURE.md` describe `standard` as bounded
+active checks. Phase 3 delivers only observation, so `standard` currently adds the
+authorization requirement without adding checks.
+
+**Consequences.** The authorization path is exercised and tested before there is
+anything dangerous to run behind it, which is the safer order. The gap — `standard`
+does not yet run active tests — is stated in `docs/PHASE3_NOTES.md` section 5 rather
+than papered over by relabelling passive checks as active.
+
+## ADR-022: ZAP is not integrated in Phase 3
+
+Status: **Accepted**.
+
+**Decision.** The OWASP ZAP adapter is not written, even though the implementation
+plan places it in Phase 3.
+
+**Context.** ZAP is not installed in this environment. `AGENTS.md` requires that a
+feature be executed and verified before it is claimed to work, and forbids claiming
+partial support. An unverifiable adapter would either ship untested or force a claim
+the project has explicitly ruled out.
+
+**Consequences.** Phase 3 ships SecuriON-owned passive checks only, which *are*
+verified against a live server. The ZAP adapter lands when it can be run end-to-end,
+using the same `Adapter` contract Semgrep already follows. The plan's Phase 3 scope is
+therefore partially delivered, and `docs/PHASE3_NOTES.md` says so plainly.

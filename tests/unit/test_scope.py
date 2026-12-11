@@ -363,3 +363,35 @@ class TestScopeLoading:
         }
         with pytest.raises(ValidationError):
             Scope.from_yaml(yaml.safe_dump(doc))
+
+
+class TestBudgetChargedExactlyOnce:
+    """A redirect hop is one request. Charging it twice halved every budget."""
+
+    def test_check_url_charges_one_unit(self) -> None:
+        gate = PolicyGate(make_scope(limits=Limits(max_requests=5)))
+        gate.check_url("https://staging.example.test/a")
+        assert gate.requests_made == 1
+
+    def test_check_redirect_does_not_charge(self) -> None:
+        gate = PolicyGate(make_scope(limits=Limits(max_requests=5)))
+        gate.check_redirect("https://staging.example.test/a", "https://staging.example.test/b")
+        assert gate.requests_made == 0
+
+    def test_a_redirect_hop_totals_one_unit(self) -> None:
+        """Validate the hop, then charge once for issuing it."""
+        gate = PolicyGate(make_scope(limits=Limits(max_requests=5)))
+        gate.check_redirect("https://staging.example.test/a", "https://staging.example.test/b")
+        gate.check_url("https://staging.example.test/b")
+        assert gate.requests_made == 1
+
+    def test_redirect_still_validates_scope_rules(self) -> None:
+        gate = PolicyGate(make_scope(limits=Limits(max_requests=5)))
+        with pytest.raises(PolicyViolation, match="redirect"):
+            gate.check_redirect("https://staging.example.test/a", "https://evil.example.com/b")
+
+    def test_refused_hop_does_not_charge(self) -> None:
+        gate = PolicyGate(make_scope(limits=Limits(max_requests=5)))
+        with pytest.raises(PolicyViolation):
+            gate.check_url("https://evil.example.com/")
+        assert gate.requests_made == 0

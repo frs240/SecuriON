@@ -114,7 +114,7 @@ def execute(options: CodeScanOptions, data_dir: Path) -> tuple[OrchestrationResu
 
     # Move raw artifacts under the real scan id so a report is self-contained.
     report_dir = data_dir / "reports" / result.scan.scan_id
-    _relocate_raw(result, raw_dir, report_dir / "raw")
+    relocate_raw_artifacts(result, raw_dir, report_dir / "raw")
 
     db = reports.open_database(data_dir)
     try:
@@ -130,7 +130,7 @@ def execute(options: CodeScanOptions, data_dir: Path) -> tuple[OrchestrationResu
     return result, report_dir
 
 
-def _relocate_raw(result: OrchestrationResult, pending: Path, target: Path) -> None:
+def relocate_raw_artifacts(result: OrchestrationResult, pending: Path, target: Path) -> None:
     """Put raw engine output next to the report and repoint the recorded paths.
 
     The directory is created even when no adapter produced an artifact, so the

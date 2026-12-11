@@ -99,6 +99,7 @@ def build_report(
             "ruleset_versions": scan.ruleset_versions,
             "environment": scan.environment,
             "limitations": scan.limitations,
+            "audit_log": scan.audit_log,
             "tests": {
                 "executed": summary.tests_executed,
                 "not_run": summary.tests_not_run,

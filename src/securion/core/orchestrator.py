@@ -119,6 +119,248 @@ class Orchestrator:
 
     # -- execution ---------------------------------------------------------
 
+    def run_web_scan(
+        self,
+        *,
+        url: str,
+        client: Any,
+        profile: Any,
+        source: Path | None = None,
+        adapter_ids: list[str] | None = None,
+        raw_root: Path | None = None,
+        scan_id: str | None = None,
+        assess_tls: bool = False,
+    ) -> OrchestrationResult:
+        """Assess a running web application.
+
+        ``client`` is already bound to a policy gate; this method never constructs
+        one, so there is no path here that bypasses scope enforcement.
+
+        ``source`` optionally adds a static pass over the application's repository.
+        The two surfaces are recorded as separate tool runs so a report never implies
+        that a source finding was observed at runtime, or the reverse.
+        """
+        from securion.models import TargetType
+
+        started = datetime.now(UTC)
+        scan = Scan(
+            target_type=TargetType.WEB,
+            target_display=url,
+            profile=getattr(profile, "value", str(profile)),
+            status=ScanStatus.RUNNING,
+            started_at=started,
+            environment=_environment(),
+        )
+        if scan_id:
+            scan.scan_id = scan_id
+
+        result = OrchestrationResult(scan=scan)
+
+        web_ids = (
+            adapter_ids
+            if adapter_ids is not None
+            else [a for a in self.registry.for_target_type("web") if a != "pip-audit"]
+        )
+        plan = self.plan("web", adapter_ids=web_ids)
+        for adapter_id, reason in sorted(plan.skipped.items()):
+            result.tool_runs.append(
+                ToolRun(
+                    scan_id=scan.scan_id,
+                    adapter_id=adapter_id,
+                    tool_name=adapter_id,
+                    status=ToolRunStatus.NOT_RUN,
+                    error_summary=reason,
+                )
+            )
+            scan.limitations.append(f"{adapter_id}: not run - {reason}")
+
+        for adapter_id in plan.selected:
+            if self._cancelled:
+                result.tool_runs.append(
+                    ToolRun(
+                        scan_id=scan.scan_id,
+                        adapter_id=adapter_id,
+                        tool_name=adapter_id,
+                        status=ToolRunStatus.CANCELLED,
+                        error_summary="cancelled before this adapter started",
+                    )
+                )
+                continue
+            self._run_web_adapter(
+                adapter_id,
+                url=url,
+                client=client,
+                raw_root=raw_root,
+                result=result,
+            )
+
+        if assess_tls:
+            self._run_tls_probe(url=url, result=result)
+
+        if source is not None:
+            self._run_source_pass(source=source, raw_root=raw_root, result=result)
+
+        self._finalize(result)
+        scan.tool_versions.setdefault("web-client", "securion")
+        return result
+
+    def _run_web_adapter(
+        self,
+        adapter_id: str,
+        *,
+        url: str,
+        client: Any,
+        raw_root: Path | None,
+        result: OrchestrationResult,
+    ) -> None:
+        adapter: Adapter = self.registry.instantiate(adapter_id)
+        availability = adapter.check_availability()
+        started = datetime.now(UTC)
+        raw_dir = (raw_root / adapter_id) if raw_root else None
+
+        try:
+            outcome: AdapterResult = adapter.execute(
+                {"url": url, "client": client, "raw_dir": raw_dir}
+            )
+        except Exception as exc:
+            outcome = AdapterResult.error("ADAPTER_CRASHED", f"{type(exc).__name__}: {exc}")
+            logger.exception("web adapter %s raised", adapter_id)
+
+        result.tool_runs.append(
+            ToolRun(
+                scan_id=result.scan.scan_id,
+                adapter_id=adapter_id,
+                tool_name=adapter.descriptor.display_name,
+                tool_version=availability.version,
+                started_at=started,
+                finished_at=datetime.now(UTC),
+                status=outcome.status,
+                command_metadata=outcome.command,
+                error_code=outcome.error_code,
+                error_summary=None if outcome.status is ToolRunStatus.SUCCESS else outcome.message,
+            )
+        )
+        result.scan.tool_versions[adapter_id] = availability.version or "unknown"
+        for finding in outcome.findings:
+            finding.scan_id = result.scan.scan_id
+        result.findings.extend(outcome.findings)
+        result.evidence.extend(outcome.evidence)
+        result.artifacts.update(outcome.raw_artifacts)
+
+        if outcome.status is not ToolRunStatus.SUCCESS:
+            result.scan.limitations.append(
+                f"{adapter_id}: {outcome.status.value} - {outcome.message}"
+            )
+
+    def _run_tls_probe(self, *, url: str, result: OrchestrationResult) -> None:
+        """Assess the TLS configuration of an https target.
+
+        Recorded as its own tool run so the report can distinguish "the TLS probe
+        ran and was clean" from "there was no TLS to probe" and from "the probe
+        failed". A failed probe never suppresses the HTTP findings.
+        """
+        from urllib.parse import urlsplit
+
+        from securion.net.tls import TlsProbeError, assess_tls_observation, observe_tls
+
+        parts = urlsplit(url)
+        if parts.scheme.lower() != "https":
+            return
+
+        host = parts.hostname or ""
+        port = parts.port or 443
+        started = datetime.now(UTC)
+        try:
+            observation = observe_tls(host, port)
+        except (TlsProbeError, OSError) as exc:
+            result.tool_runs.append(
+                ToolRun(
+                    scan_id=result.scan.scan_id,
+                    adapter_id="tls-probe",
+                    tool_name="TLS probe",
+                    started_at=started,
+                    finished_at=datetime.now(UTC),
+                    status=ToolRunStatus.NOT_RUN,
+                    error_summary=f"TLS not assessed: {exc}",
+                )
+            )
+            result.scan.limitations.append(f"tls-probe: not run - {exc}")
+            return
+
+        outcomes = assess_tls_observation(observation)
+        findings = _tls_findings(outcomes, url)
+        for finding in findings:
+            finding.scan_id = result.scan.scan_id
+        result.findings.extend(findings)
+
+        result.tool_runs.append(
+            ToolRun(
+                scan_id=result.scan.scan_id,
+                adapter_id="tls-probe",
+                tool_name="TLS probe",
+                tool_version=observation.version or None,
+                started_at=started,
+                finished_at=datetime.now(UTC),
+                status=ToolRunStatus.SUCCESS,
+                error_summary=None,
+            )
+        )
+        result.scan.tool_versions["tls-probe"] = observation.version or "unknown"
+        result.scan.environment["tls"] = (
+            f"{observation.version} / {observation.cipher} (verified={observation.verified})"
+        )
+
+    def _run_source_pass(
+        self, *, source: Path, raw_root: Path | None, result: OrchestrationResult
+    ) -> None:
+        """Add static analysis of the web application's own repository."""
+        from securion.adapters.semgrep import SemgrepAdapter
+
+        adapter = SemgrepAdapter()
+        availability = adapter.check_availability()
+        if not availability.is_available:
+            result.tool_runs.append(
+                ToolRun(
+                    scan_id=result.scan.scan_id,
+                    adapter_id="semgrep",
+                    tool_name="Semgrep",
+                    status=ToolRunStatus.NOT_RUN,
+                    error_summary=availability.reason,
+                )
+            )
+            result.scan.limitations.append(
+                f"semgrep (source pass): not run - {availability.reason}"
+            )
+            return
+
+        started = datetime.now(UTC)
+        raw_dir = (raw_root / "semgrep-source") if raw_root else None
+        try:
+            outcome = adapter.execute({"path": source, "raw_dir": raw_dir})
+        except Exception as exc:
+            outcome = AdapterResult.error("SOURCE_PASS_FAILED", f"{type(exc).__name__}: {exc}")
+
+        result.tool_runs.append(
+            ToolRun(
+                scan_id=result.scan.scan_id,
+                adapter_id="semgrep-source",
+                tool_name="Semgrep (source pass)",
+                tool_version=availability.version,
+                started_at=started,
+                finished_at=datetime.now(UTC),
+                status=outcome.status,
+                command_metadata=outcome.command,
+                error_code=outcome.error_code,
+                error_summary=None if outcome.status is ToolRunStatus.SUCCESS else outcome.message,
+            )
+        )
+        result.scan.tool_versions["semgrep-source"] = availability.version or "unknown"
+        for finding in outcome.findings:
+            finding.scan_id = result.scan.scan_id
+        result.findings.extend(outcome.findings)
+        result.evidence.extend(outcome.evidence)
+        result.artifacts.update(outcome.raw_artifacts)
+
     def run_code_scan(
         self,
         *,
@@ -327,3 +569,10 @@ def _environment() -> dict[str, str]:
         "os": f"{platform.system()} {platform.release()}",
         "executable": sys.executable,
     }
+
+
+def _tls_findings(outcomes: list[Any], url: str) -> list[Finding]:
+    """Convert TLS check outcomes into the common finding model."""
+    from securion.adapters.web_passive import findings_to_findings
+
+    return findings_to_findings(outcomes, url)

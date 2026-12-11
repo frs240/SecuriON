@@ -34,6 +34,11 @@ class PolicyViolation(Exception):
     """Raised when an action would leave the authorized scope or profile."""
 
 
+class BudgetExhausted(PolicyViolation):
+    """The scope's request budget is spent. A subclass so existing
+    ``PolicyViolation`` handling still catches it."""
+
+
 class Profile(StrEnum):
     STATIC = "static"
     PASSIVE = "passive"
@@ -209,6 +214,9 @@ class PolicyGate:
     def __init__(self, scope: Scope) -> None:
         self.scope = scope
         self._requests_made = 0
+        #: Host of the most recently approved URL. The HTTP client pins its
+        #: connection to what was approved here (DNS rebinding defence).
+        self.last_approved_host: str | None = None
 
     @property
     def requests_made(self) -> int:
@@ -236,7 +244,25 @@ class PolicyGate:
         """Validate a URL and consume one unit of request budget.
 
         Raises :class:`PolicyViolation` if out of scope. A refused request does
-        not consume budget.
+        not consume budget, so a denial cannot exhaust the allowance.
+
+        This is the single place budget is charged. A redirect target is validated
+        with :meth:`check_redirect`, which must not charge again — the caller
+        authorizes the hop once, when it issues that request.
+        """
+        self._authorize(url)
+        if self._requests_made >= self.scope.limits.max_requests:
+            raise BudgetExhausted(
+                f"request budget exhausted ({self.scope.limits.max_requests} max_requests)"
+            )
+        self._requests_made += 1
+        return True
+
+    def _authorize(self, url: str) -> str:
+        """Validate scope rules only. Returns the authorized host.
+
+        Charging budget is the caller's job, so this can be reused for a redirect
+        check without double-counting a single request.
         """
         parts = urlsplit(url)
         scheme = (parts.scheme or "").lower()
@@ -274,18 +300,18 @@ class PolicyGate:
             if path == normalised or path.startswith(normalised + "/"):
                 raise PolicyViolation(f"path {path!r} is excluded from scope")
 
-        if self._requests_made >= self.scope.limits.max_requests:
-            raise PolicyViolation(
-                f"request budget exhausted ({self.scope.limits.max_requests} max_requests)"
-            )
-
-        self._requests_made += 1
-        return True
+        self.last_approved_host = host
+        return host
 
     def check_redirect(self, source: str, destination: str) -> bool:
-        """Revalidate a redirect target (THREAT_MODEL_AND_SAFETY.md section 3)."""
+        """Revalidate a redirect target's scope rules.
+
+        Deliberately does not charge budget: the caller charges once when it issues
+        the request for ``destination``. Charging here as well would make every
+        redirect cost two units.
+        """
         try:
-            self.check_url(destination)
+            self._authorize(destination)
         except PolicyViolation as exc:
             raise PolicyViolation(
                 f"redirect from {source!r} to {destination!r} blocked: {exc}"
