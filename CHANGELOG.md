@@ -6,6 +6,47 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — Phase 4: Android APK static analysis
+
+- Built-in parser for Android's compiled binary XML (`AndroidManifest.xml`), so a
+  manifest review needs no Java, no server and no decompiler, and works offline.
+- `parse_manifest_bytes` accepts either the compiled form from an APK or the source
+  XML from a repository, and reports `AndroidManifest.xml` with a line number
+  whenever the compiled manifest supplies one.
+- Manifest checks: debuggable, cleartext traffic (explicit and the pre-API-28
+  default), exported activities/services/receivers/providers including the
+  pre-Android-12 intent-filter default, exported components without a permission,
+  allowBackup, target SDK age and absence, and sensitive permissions as
+  `informational`/`needs_review`.
+- APK archive safety: path traversal, decompression bombs, entry-count and total-size
+  caps, and a required manifest — all checked before a byte is read.
+- Secret sweep over packaged text entries, reusing the Phase 2 scanner through a new
+  public `scan_text`, with the same guarantee that the matched value is never recorded.
+- `securion mobile scan --apk FILE [--checks manifest,secrets] [--format]`.
+- Ground truth: the APK fixture is built by `aapt2` (an independent implementation of
+  the same format) and tests assert the parser agrees with `aapt2 dump` on package
+  name, SDK levels, permissions, component counts and source line numbers.
+- `scripts/build_android_fixtures.py` regenerates the fixture from an Android SDK.
+- 697 tests as of Phase 4.
+
+### Fixed
+
+- The terminal summary folded long locations mid-value (`AndroidManifest.xml:20`
+  wrapping to `XML:2` + `0` on an 80-column terminal). Findings now render as
+  blocks, so a path is never split. This affected every adapter.
+- An adapter's `raw_artifacts` were dropped when the orchestration result was built
+  around its outcome, so the raw summary was written and then abandoned in the
+  staging directory.
+- Raw artifacts were filed under the staging directory's name
+  (`raw/__pending_raw__/`) when an adapter wrote straight into it rather than into a
+  per-adapter sub-directory.
+
+### Notes
+
+- MobSF is not integrated and `mobile source` still reports NOT IMPLEMENTED: the
+  Semgrep rule pack is Python-only, so Android source analysis needs Java/Kotlin
+  rules first. See `docs/PHASE4_NOTES.md` section 6.
+
 ### Added — Phase 3: passive web assessment
 
 - Scope-limited HTTP client: every request authorized before a socket opens, every

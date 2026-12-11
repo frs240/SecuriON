@@ -20,6 +20,7 @@ from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
 from securion.services import code_scan as code_scan_service
 from securion.services import demo, doctor, reports
+from securion.services import mobile_scan as mobile_scan_service
 from securion.services import web_scan as web_scan_service
 from securion.terminal import (
     banner,
@@ -552,13 +553,56 @@ def _scan_exit_code(result: object) -> ExitCode:
 
 @mobile_app.command("scan")
 def mobile_scan(
-    apk: Annotated[Path, typer.Option("--apk", help="APK file.")],
-    profile: Annotated[str, typer.Option("--profile")] = "static",
+    apk: Annotated[Path, typer.Option("--apk", help="APK file to analyze.")],
+    profile: Annotated[
+        str, typer.Option("--profile", help="Only 'static': an APK is analyzed offline.")
+    ] = "static",
+    checks: Annotated[
+        str | None,
+        typer.Option("--checks", help="Comma-separated: manifest, secrets."),
+    ] = None,
     data_dir: DataDirOpt = None,
+    format: FormatOpt = "table",
 ) -> None:
-    """Assess an Android APK statically (Phase 4)."""
-    _ = (apk, profile, data_dir)
-    _not_implemented("Android APK assessment", "Phase 4")
+    """Static analysis of an Android APK: manifest configuration and packaged secrets.
+
+    The APK is read locally. Nothing is uploaded, decompiled or executed.
+    """
+    if profile != "static":
+        console.print(
+            f"APK analysis is 'static' only; got profile {profile!r}. Runtime assessment "
+            "against a device is a separate command and a later phase."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    resolved_data_dir = _data_dir(data_dir)
+    requested = tuple(_split_csv(checks))
+    options = mobile_scan_service.MobileScanOptions(
+        apk=apk.expanduser().resolve(),
+        checks=requested,
+        include_secrets=not requested or "secrets" in requested,
+    )
+
+    try:
+        result, _report_dir = mobile_scan_service.execute(options, resolved_data_dir)
+    except mobile_scan_service.MobileScanError as exc:
+        console.print(str(exc))
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+    except KeyboardInterrupt:
+        console.print("Cancelled.")
+        raise typer.Exit(ExitCode.CANCELLED) from None
+
+    SESSION.json_output = format == "json"
+    stored = reports.load(resolved_data_dir, result.scan.scan_id)
+    if format == "json":
+        if stored is not None:
+            console.print_json(reports.render_json_document(stored))
+    else:
+        _print_banner(format)
+        if stored is not None:
+            reports.render_summary(console, stored)
+
+    raise typer.Exit(_scan_exit_code(result))
 
 
 @mobile_app.command("source")

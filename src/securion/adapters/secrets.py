@@ -326,6 +326,17 @@ class SecretsAdapter(Adapter):
             skipped_reasons=dict(report.skipped_reasons),
         )
 
+    def scan_text(
+        self, relative: str, text: str, rules: tuple[_Rule, ...] | None = None
+    ) -> list[tuple[Finding, Evidence]]:
+        """Scan one text blob.
+
+        Public so another adapter can reuse the detection and, more importantly, the
+        guarantee that the matched value is never recorded. Pass ``rules`` to narrow
+        the sweep; the default is the full rule set.
+        """
+        return self._scan_file(relative, text, rules or _RULES)
+
     def _scan_file(
         self, relative: str, text: str, rules: tuple[_Rule, ...]
     ) -> list[tuple[Finding, Evidence]]:
@@ -428,6 +439,16 @@ def _is_placeholder(value: str) -> bool:
     if len(set(stripped)) <= 2:  # "****", "xxxx"
         return True
     return any(marker in lowered for marker in ("your_", "_here", "change_me", "replace_"))
+
+
+def relocate_finding(finding: Finding, container: str) -> Finding:
+    """Point a finding at ``container!path``, as an entry inside an archive.
+
+    Used by the APK adapter: a finding inside a packaged file belongs to the APK, and
+    the asset must say so while the location keeps the inner path.
+    """
+    asset = f"{container}!{finding.code_location.file_path if finding.code_location else 'unknown'}"
+    return finding.model_copy(update={"asset_id": asset, "location": asset})
 
 
 def _dedupe(pairs: list[tuple[Finding, Evidence]]) -> list[tuple[Finding, Evidence]]:

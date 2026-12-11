@@ -220,7 +220,6 @@ class TestNotImplementedCommands:
         "args",
         [
             ["api", "scan", "--base-url", "http://127.0.0.1:8000"],
-            ["mobile", "scan", "--apk", "./app.apk"],
             ["mobile", "source", "--path", "."],
             ["mobile", "runtime", "--package", "com.example.app"],
         ],
@@ -232,7 +231,17 @@ class TestNotImplementedCommands:
         assert result.exit_code == 3
         assert "not implemented" in result.stdout.lower()
 
+    def test_mobile_scan_left_the_not_implemented_set_in_phase_four(self, tmp_path: Path) -> None:
+        """Documented here so the earlier contract stays traceable: the command now
+        validates its input rather than reporting NOT IMPLEMENTED."""
+        result = runner.invoke(
+            app, ["mobile", "scan", "--apk", "./app.apk", "--data-dir", str(tmp_path)]
+        )
+        assert result.exit_code == 2
+        assert "not implemented" not in result.stdout.lower()
+
     def test_code_scan_left_the_not_implemented_set_in_phase_two(self, tmp_path: Path) -> None:
+        """Documented here so the Phase 1 contract stays traceable."""
         """Documented here so the Phase 1 contract stays traceable."""
         project = tmp_path / "project"
         project.mkdir()

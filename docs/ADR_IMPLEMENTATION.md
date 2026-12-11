@@ -280,3 +280,56 @@ the project has explicitly ruled out.
 verified against a live server. The ZAP adapter lands when it can be run end-to-end,
 using the same `Adapter` contract Semgrep already follows. The plan's Phase 3 scope is
 therefore partially delivered, and `docs/PHASE3_NOTES.md` says so plainly.
+
+## ADR-023: Android manifest analysis is built in, not delegated to MobSF
+
+Status: **Accepted**.
+
+**Decision.** `securion-android-manifest` parses the compiled binary
+`AndroidManifest.xml` itself and applies SecuriON's own checks. MobSF is a separate
+adapter to be added when it can be run end-to-end.
+
+**Context.** MobSF is not installed in this environment, and ADR-022 already
+established that an unverifiable adapter is not shipped. Independently of that, a
+built-in reader has real advantages: no Java, no server, no network, and it works on
+Windows and in CI. Android's binary XML is a published format, and it is parsed
+without executing anything from the archive.
+
+**Consequences.** The manifest surface is covered now and is verified against
+`aapt2` as independent ground truth. Deep APK inspection (DEX string tables, compiled
+resources, native libraries) is *not* covered, and MobSF remains the plan for it. The
+limitation is stated in `docs/PHASE4_NOTES.md` section 6 rather than implied away.
+
+## ADR-024: Findings are read as blocks in the terminal, not in a table
+
+Status: **Accepted**.
+
+**Decision.** The terminal summary renders one block per finding (index, severity,
+title; then location and rule on their own lines) instead of a four-column table.
+
+**Context.** On an 80-column terminal, `overflow="fold"` split
+`AndroidManifest.xml:20` across two lines as `AndroidManifest.xml:2` and `0`. The
+location is precisely the value a reader copies out of the terminal, and a table that
+mangles it is worse than no table. This affected every adapter, not only Android —
+it was simply invisible while paths were short.
+
+**Consequences.** Output is taller but never folded mid-value, at any terminal width.
+Counts stay in the tables above, where the values are short.
+
+## ADR-025: An artifact's directory is named after the adapter that wrote it
+
+Status: **Accepted**.
+
+**Decision.** When relocating raw engine output into the report directory, the
+sub-directory name comes from the recorded `ToolRun`, not from the file's parent
+directory on disk.
+
+**Context.** Adapters write into a staging directory. Some write
+`<staging>/<adapter>/file`, others straight into `<staging>/file`. Deriving the name
+from the file's parent produced `raw/__pending_raw__/` for the second kind.
+
+**Consequences.** A recorded artifact path is always `raw/<adapter>/<file>`, so a
+report reader can find engine output by name. A regression test covers the
+top-level-artifact case, and the same phase fixed two related drops: an adapter's
+`raw_artifacts` not being copied into the orchestration result, and an adapter that
+returns its artifacts while the caller discards them.

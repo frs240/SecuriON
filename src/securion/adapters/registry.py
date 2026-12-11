@@ -118,4 +118,5 @@ _ADAPTER_LOADERS: tuple[Callable[[], type[Adapter] | None], ...] = (
     _load("securion.adapters.secrets", "SecretsAdapter"),
     _load("securion.adapters.pip_audit", "PipAuditAdapter"),
     _load("securion.adapters.web_passive", "WebPassiveAdapter"),
+    _load("securion.adapters.android_manifest", "AndroidManifestAdapter"),
 )

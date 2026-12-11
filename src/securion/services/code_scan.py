@@ -137,12 +137,17 @@ def relocate_raw_artifacts(result: OrchestrationResult, pending: Path, target: P
     report always has a predictable raw location. A report reader should not have
     to guess whether "no raw directory" means "nothing was recorded" or "the path
     moved".
+
+    An adapter may write into ``<pending>/<adapter>/file`` or straight into
+    ``<pending>/file``. The adapter name is taken from the recorded tool runs, not
+    from the file's parent directory: a file written at the top level would otherwise
+    be filed under the staging directory's own name.
     """
     target.mkdir(parents=True, exist_ok=True)
     if result.artifacts:
         relocated: dict[str, Path] = {}
         for name, path in result.artifacts.items():
-            adapter_dir = path.parent.name
+            adapter_dir = _adapter_directory_for(result, path)
             destination_dir = target / adapter_dir
             destination_dir.mkdir(parents=True, exist_ok=True)
             destination = destination_dir / path.name
@@ -155,6 +160,19 @@ def relocate_raw_artifacts(result: OrchestrationResult, pending: Path, target: P
         result.artifacts = relocated
     if pending.exists():
         _remove_empty_tree(pending)
+
+
+def _adapter_directory_for(result: OrchestrationResult, path: Path) -> str:
+    """Directory name to file an artifact under.
+
+    Prefers the adapter that produced the run, so an artifact written straight into
+    the staging directory is still filed under the adapter's name rather than under
+    the staging directory's own name. The recorded paths are then self-describing:
+    ``raw/<adapter>/<file>``.
+    """
+    if len(result.tool_runs) == 1 and result.tool_runs[0].adapter_id:
+        return result.tool_runs[0].adapter_id
+    return path.parent.name
 
 
 def _remove_empty_tree(root: Path) -> None:

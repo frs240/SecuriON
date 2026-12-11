@@ -7,13 +7,13 @@ web applications, APIs, Android applications, and their source code: external sc
 SecuriON-owned checks, with consistent scope management, a normalized finding model, evidence
 handling, validation state, and HTML/JSON reporting.
 
-> **Status: Phase 3 — passive web assessment.**
+> **Status: Phase 4 — Android APK static analysis.**
 >
-> **Implemented:** static analysis (Semgrep 1.189.0), secret detection (built-in),
-> dependency audit (pip-audit 2.10.1), and passive web assessment with scope
-> enforcement, redirect revalidation and TLS inspection.
-> **Not implemented:** OWASP ZAP, active/bounded web tests, Android APK and source
-> assessment (Phase 4), runtime testing (Phase 5). Those commands still exit `3` with
+> **Implemented:** source-code assessment (Semgrep 1.189.0, built-in secret scanner,
+> pip-audit 2.10.1), passive web assessment with scope enforcement and TLS
+> inspection, and Android APK static analysis (built-in binary-manifest parser).
+> **Not implemented:** OWASP ZAP, active/bounded web tests, MobSF, Android source
+> rules, runtime testing (Phase 5). Those commands still exit `3` with
 > `NOT IMPLEMENTED`; nothing is simulated.
 
 ## Install
@@ -56,6 +56,7 @@ securion                       # interactive menu (TTY only)
 | `securion scope validate --file PATH` | Validate a scope/authorization file |
 | **`securion code scan --path DIR`** | **Assess source code (Phase 2)** |
 | **`securion web scan --url URL --scope FILE`** | **Assess a running web app (Phase 3)** |
+| **`securion mobile scan --apk FILE`** | **Analyze an Android APK (Phase 4)** |
 | `securion scan list` | List persisted scans |
 | `securion report show SCAN_ID` | Terminal summary from stored results |
 | `securion report export SCAN_ID --format html\|json` | Export from stored results |
@@ -149,6 +150,41 @@ and reports `verified=False` with OpenSSL's own reason rather than claiming succ
 An engine or probe that could not run is reported `NOT RUN` with the reason, never as
 a pass. A scan in which nothing ran exits `4`, not `0`.
 
+## Android APK assessment
+
+```bash
+securion mobile scan --apk ./app-debug.apk
+securion mobile scan --apk ./app.apk --checks manifest
+securion mobile scan --apk ./app.apk --format json
+```
+
+| Option | Effect |
+|---|---|
+| `--apk FILE` | APK to analyze (required). An `.aab` must be converted with bundletool first |
+| `--profile` | `static` only |
+| `--checks` | `manifest`, `secrets` |
+| `--format` | `table` (default) or `json` |
+
+Reads the APK's **compiled binary manifest** directly — no Java, no server, no
+decompiler, and nothing from the archive is ever executed. It reports:
+
+- `android:debuggable`, `usesCleartextTraffic` (and the pre-API-28 default),
+  `allowBackup`
+- exported activities, services, receivers and providers, including the
+  pre-Android-12 default where a component with an intent filter is exported
+- the absence of `android:permission` on an exported component
+- `targetSdkVersion` age, and a missing target SDK
+- sensitive permissions, as `informational` / `needs_review` — a permission is not
+  a vulnerability, so a reviewer decides
+- committed credentials in packaged text files, with the value never recorded
+
+Every finding points at `AndroidManifest.xml` with the line number taken from the
+compiled manifest. An exported launcher activity is not reported: every app has one.
+
+**Scope of these results.** APK static analysis says nothing about the application's
+backend, its runtime behaviour, or any server-side issue. That limitation is written
+into every report.
+
 ## Interactive menu
 
 The interactive home screen has exactly three choices:
@@ -220,7 +256,7 @@ The product specification lives in [`securion-blueprint/`](securion-blueprint/):
 - [`docs/ADR.md`](securion-blueprint/docs/ADR.md)
 - [`docs/REFERENCES.md`](securion-blueprint/docs/REFERENCES.md)
 
-Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md), [`docs/PHASE3_NOTES.md`](docs/PHASE3_NOTES.md).
+Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md), [`docs/PHASE3_NOTES.md`](docs/PHASE3_NOTES.md), [`docs/PHASE4_NOTES.md`](docs/PHASE4_NOTES.md).
 
 ## Development
 

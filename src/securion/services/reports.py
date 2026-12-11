@@ -220,19 +220,28 @@ def render_summary(console: Console, result: ScanResult) -> None:
 
     if result.findings:
         console.print()
-        findings = Table(title="Findings", box=table_box())
-        findings.add_column("Severity", no_wrap=True)
-        findings.add_column("Title", overflow="fold")
-        findings.add_column("Location", overflow="fold")
-        findings.add_column("Validation")
-        for finding in result.findings:
-            findings.add_row(
-                Text(finding.severity.value, style=severity_style(finding.severity.value)),
+        # One block per finding rather than a narrow table: a table folds long
+        # paths mid-value, and the location is exactly the part a reader needs in
+        # order to copy it. Two lines keep it whole at any terminal width.
+        console.print(f"Findings ({len(result.findings)})", style="bold")
+        for index, finding in enumerate(result.findings, start=1):
+            console.print(
+                f"  {index:>2}.",
+                Text(
+                    finding.severity.value.upper(),
+                    style=severity_style(finding.severity.value),
+                ),
                 finding.title,
-                _location_text(finding),
-                finding.validation_status.value,
             )
-        console.print(findings)
+            console.print(
+                f"      {_location_text(finding)}  "
+                f"[{finding.validation_status.value}, {finding.confidence.value} confidence]",
+                style="dim",
+            )
+            console.print(
+                f"      rule {finding.source_rule_id} via {finding.source_adapter}",
+                style="dim",
+            )
 
     if scan.limitations:
         console.print()

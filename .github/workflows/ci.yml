@@ -77,6 +77,10 @@ jobs:
         shell: bash
         run: python scripts/verify_web_scan.py
 
+      - name: Verify the Android scan against the APK fixture
+        shell: bash
+        run: python scripts/verify_android_scan.py
+
       - name: End-to-end scan of the vulnerable fixture
         shell: bash
         run: |
