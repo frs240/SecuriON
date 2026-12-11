@@ -221,7 +221,6 @@ class TestNotImplementedCommands:
         [
             ["web", "scan", "--url", "http://127.0.0.1:8000"],
             ["api", "scan", "--base-url", "http://127.0.0.1:8000"],
-            ["code", "scan", "--path", "."],
             ["mobile", "scan", "--apk", "./app.apk"],
             ["mobile", "source", "--path", "."],
             ["mobile", "runtime", "--package", "com.example.app"],
@@ -233,6 +232,27 @@ class TestNotImplementedCommands:
         result = runner.invoke(app, [*args, "--data-dir", str(tmp_path)])
         assert result.exit_code == 3
         assert "not implemented" in result.stdout.lower()
+
+    def test_code_scan_left_the_not_implemented_set_in_phase_two(self, tmp_path: Path) -> None:
+        """Documented here so the Phase 1 contract stays traceable."""
+        project = tmp_path / "project"
+        project.mkdir()
+        (project / "a.py").write_text("x = 1\n", encoding="utf-8")
+        result = runner.invoke(
+            app,
+            [
+                "code",
+                "scan",
+                "--path",
+                str(project),
+                "--adapters",
+                "securion-secrets",
+                "--data-dir",
+                str(tmp_path),
+            ],
+        )
+        assert result.exit_code in {0, 1}, result.stdout
+        assert "not implemented" not in result.stdout.lower()
 
     def test_not_implemented_message_names_the_phase(self, tmp_path: Path) -> None:
         result = runner.invoke(
@@ -308,3 +328,44 @@ class TestTerminalOutputIsPortable:
     def test_menu_render_is_ascii(self) -> None:
         offenders = sorted({c for c in render_menu() if ord(c) > 127})
         assert not offenders, f"non-ASCII characters in menu: {offenders}"
+
+
+class TestDoctorReflectsTheRealAdapters:
+    """Phase 2 wired adapters up. `doctor` must stop claiming none exist."""
+
+    def test_doctor_no_longer_claims_no_adapter_is_implemented(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path)])
+        lowered = result.stdout.lower()
+        assert "no adapter implemented yet" not in lowered
+        assert "no scanner adapters are implemented" not in lowered
+
+    def test_implemented_adapters_are_marked_implemented_in_json(self, tmp_path: Path) -> None:
+        import json as _json
+
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
+        payload = _json.loads(result.stdout)
+        by_id = {a["adapter_id"]: a for a in payload["adapters"]}
+        for adapter_id in ("semgrep", "securion-secrets", "pip-audit"):
+            assert by_id[adapter_id]["implemented"] is True, adapter_id
+        # ZAP and MobSF are still ahead of us and must not claim otherwise.
+        for adapter_id in ("zap", "mobsf"):
+            assert by_id[adapter_id]["implemented"] is False, adapter_id
+
+    def test_semgrep_is_reported_available_when_installed(self, tmp_path: Path) -> None:
+        import json as _json
+
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
+        payload = _json.loads(result.stdout)
+        semgrep = next(a for a in payload["adapters"] if a["adapter_id"] == "semgrep")
+        if semgrep["available"]:
+            assert "semgrep" in semgrep["detail"].lower()
+
+    def test_gitleaks_is_no_longer_listed_as_a_planned_adapter(self, tmp_path: Path) -> None:
+        """ADR-016 chose a built-in scanner instead."""
+        import json as _json
+
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
+        payload = _json.loads(result.stdout)
+        ids = {a["adapter_id"] for a in payload["adapters"]}
+        assert "gitleaks" not in ids
+        assert "securion-secrets" in ids

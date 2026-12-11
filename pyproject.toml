@@ -49,6 +49,9 @@ packages = ["src/securion"]
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["error"]
+markers = [
+    "engine: runs a real external engine; slow (seconds per invocation)",
+]
 
 [tool.ruff]
 line-length = 100

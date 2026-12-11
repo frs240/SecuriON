@@ -1,0 +1,10 @@
+rules:
+  - id: test-sql-injection
+    languages: [python]
+    severity: ERROR
+    message: User input concatenated into SQL query
+    metadata:
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      owasp: ["A03:2021 - Injection"]
+    patterns:
+      - pattern: $CONN.execute("..." + $X)

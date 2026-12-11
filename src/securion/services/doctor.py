@@ -17,6 +17,7 @@ from rich.console import Console
 from rich.table import Table
 
 from securion import __version__
+from securion.adapters.registry import build_default_registry
 from securion.core.config import validate_config_file
 from securion.storage.database import Database
 from securion.terminal import table_box
@@ -24,7 +25,8 @@ from securion.terminal import table_box
 
 @dataclass(frozen=True)
 class AdapterStatus:
-    """Availability of one optional external engine."""
+    """Availability of one engine. `implemented` distinguishes "wired up but the
+    engine is missing" from "not built yet", which are very different reports."""
 
     adapter_id: str
     display_name: str
@@ -32,10 +34,18 @@ class AdapterStatus:
     executables: tuple[str, ...]
     available: bool
     detail: str
+    implemented: bool = False
+    requires_network: bool = False
 
     @property
     def status_text(self) -> str:
-        return "available" if self.available else "NOT AVAILABLE"
+        """Availability phrased so the reader can tell "not built yet" from
+        "built, but the engine is missing"."""
+        if self.implemented:
+            return "available" if self.available else "NOT AVAILABLE"
+        # A dependency (a JDK, say) is reported as detected or missing, never as
+        # an adapter status.
+        return "NOT IMPLEMENTED" if not self.available else "detected (not integrated yet)"
 
 
 @dataclass(frozen=True)
@@ -66,8 +76,9 @@ class DoctorReport:
                     "adapter_id": a.adapter_id,
                     "name": a.display_name,
                     "phase": a.phase,
-                    "implemented": False,
+                    "implemented": a.implemented,
                     "available": a.available,
+                    "requires_network": a.requires_network,
                     "detail": a.detail,
                 }
                 for a in self.adapters
@@ -107,17 +118,80 @@ def _adapter_status(
     )
 
 
-#: Engines SecuriON plans to integrate. None are wired up in Phase 1.
+#: Engines SecuriON does not integrate yet. Implemented adapters are enumerated
+#: from the registry instead, so this list can never drift from reality.
 PLANNED_ADAPTERS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("zap", "OWASP ZAP", "Phase 3", ("zap.sh", "zap.bat", "zap.exe")),
     ("mobsf", "MobSF", "Phase 4", ("mobsf", "mobsf.exe")),
-    ("semgrep", "Semgrep (SAST)", "Phase 2", ("semgrep", "semgrep.exe")),
-    ("gitleaks", "Gitleaks (secrets)", "Phase 2", ("gitleaks", "gitleaks.exe")),
-    ("osv-scanner", "OSV-Scanner (SCA)", "Phase 2", ("osv-scanner", "osv-scanner.exe")),
     ("adb", "Android Debug Bridge", "Phase 5", ("adb", "adb.exe")),
     ("jadx", "JADX", "Phase 4", ("jadx", "jadx.bat")),
     ("java", "Java runtime", "Phase 3/4", ("java", "java.exe")),
 )
+
+
+def _implemented_adapter_statuses() -> list[AdapterStatus]:
+    """Availability of every adapter SecuriON actually ships, from the registry."""
+    statuses: list[AdapterStatus] = []
+    try:
+        registry = build_default_registry()
+        report = registry.availability_report()
+    except Exception as exc:
+        return [
+            AdapterStatus(
+                adapter_id="registry",
+                display_name="adapter registry",
+                phase="-",
+                executables=(),
+                available=False,
+                detail=f"could not enumerate adapters: {type(exc).__name__}: {exc}",
+                implemented=True,
+            )
+        ]
+
+    for adapter_id in registry.ids():
+        try:
+            descriptor = registry.get(adapter_id).describe()
+            display, executables = descriptor.display_name, descriptor.executable_names
+            phase, requires_network = "implemented", descriptor.requires_network
+        except Exception as exc:
+            display, executables = adapter_id, ()
+            phase, requires_network = "implemented", False
+            statuses.append(
+                AdapterStatus(
+                    adapter_id=adapter_id,
+                    display_name=display,
+                    phase=phase,
+                    executables=(),
+                    available=False,
+                    detail=f"could not describe adapter: {type(exc).__name__}: {exc}",
+                    implemented=True,
+                )
+            )
+            continue
+
+        availability = report.get(adapter_id)
+        if availability is None:
+            available, detail = False, "no availability result"
+        elif availability.is_available:
+            version = availability.version or "unknown"
+            detail = f"{availability.found_at} (version {version})"
+            available = True
+        else:
+            available, detail = False, availability.reason
+
+        statuses.append(
+            AdapterStatus(
+                adapter_id=adapter_id,
+                display_name=display,
+                phase=phase,
+                executables=executables,
+                available=available,
+                detail=detail,
+                implemented=True,
+                requires_network=requires_network,
+            )
+        )
+    return statuses
 
 
 def collect(data_dir: Path, config_file: Path | None = None) -> DoctorReport:
@@ -153,18 +227,34 @@ def collect(data_dir: Path, config_file: Path | None = None) -> DoctorReport:
         config_message=config_message,
         database_ok=database_ok,
         database_detail=database_detail,
-        adapters=[_adapter_status(*spec) for spec in PLANNED_ADAPTERS],
+        adapters=[
+            *_implemented_adapter_statuses(),
+            *(_adapter_status(*spec) for spec in PLANNED_ADAPTERS),
+        ],
     )
 
-    notes = [
-        "No scanner adapters are implemented in Phase 1: every assessment "
-        "command reports NOT_IMPLEMENTED and no scan is performed.",
-    ]
-    if not any(a.available for a in report.adapters):
+    implemented = [a for a in report.adapters if a.implemented]
+    planned = [a for a in report.adapters if not a.implemented]
+
+    notes: list[str] = []
+    absent = [a.adapter_id for a in implemented if not a.available]
+    if absent:
         notes.append(
-            "No optional external engine was detected on PATH. SecuriON does not "
-            "download or bundle third-party executables; install them from their "
-            "official sources when the corresponding phase is available."
+            "Implemented but not installed: "
+            + ", ".join(absent)
+            + ". SecuriON does not download or bundle third-party engines; install "
+            "them from their official sources. Checks that need them report NOT RUN."
+        )
+    if planned:
+        notes.append(
+            "Not implemented yet: "
+            + ", ".join(f"{a.adapter_id} ({a.phase})" for a in planned)
+            + ". The related commands report NOT IMPLEMENTED and no scan is performed."
+        )
+    if any(a.requires_network and a.available for a in implemented):
+        notes.append(
+            "Some adapters reach a public advisory service. They require explicit "
+            "consent per run and send dependency names and versions only."
         )
     return report
 
@@ -207,13 +297,13 @@ def render(console: Console, report: DoctorReport) -> None:
     console.print()
 
     # One block per adapter: an 80-column table shreds long paths into confetti.
-    console.print("[bold]Optional engines (no adapter implemented yet)[/bold]")
+    console.print("[bold]Engines[/bold]")
     for adapter in report.adapters:
+        network = " (network: opt-in)" if adapter.requires_network else ""
         console.print(
-            f"  {adapter.adapter_id:12}  {adapter.display_name:24}  "
-            f"{adapter.phase:8}  {adapter.status_text}"
+            f"  {adapter.adapter_id:18}  {adapter.display_name:26}  {adapter.status_text}{network}"
         )
-        console.print(f"  {'':12}  {adapter.detail}")
+        console.print(f"  {'':18}  {adapter.detail}")
 
     for note in report.notes:
         console.print()

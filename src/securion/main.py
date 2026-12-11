@@ -18,6 +18,7 @@ from securion.core.logging import configure_logging
 from securion.core.scope import Scope
 from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
+from securion.services import code_scan as code_scan_service
 from securion.services import demo, doctor, reports
 from securion.terminal import (
     banner,
@@ -391,16 +392,94 @@ def api_scan(
 
 @code_app.command("scan")
 def code_scan(
-    path: Annotated[Path, typer.Option("--path", help="Source directory.")],
-    profile: Annotated[str, typer.Option("--profile")] = "static",
+    path: Annotated[Path, typer.Option("--path", help="Source directory to assess.")],
+    profile: Annotated[
+        str, typer.Option("--profile", help="Only 'static' for local source.")
+    ] = "static",
     checks: Annotated[
-        str | None, typer.Option("--checks", help="e.g. dependencies,secrets.")
+        str | None,
+        typer.Option("--checks", help="Comma-separated groups: sast, secrets, dependencies."),
     ] = None,
+    adapters: Annotated[
+        str | None,
+        typer.Option("--adapters", help="Comma-separated adapter ids (overrides --checks)."),
+    ] = None,
+    allow_advisory_network: Annotated[
+        bool,
+        typer.Option(
+            "--allow-advisory-network",
+            help=(
+                "Consent to query a public vulnerability database for dependency analysis. "
+                "Sends package names and versions only; no code leaves the machine."
+            ),
+        ),
+    ] = False,
     data_dir: DataDirOpt = None,
+    format: FormatOpt = "table",
 ) -> None:
-    """Assess source code (Phase 2)."""
-    _ = (path, profile, checks, data_dir)
-    _not_implemented("Source-code assessment", "Phase 2")
+    """Assess source code: static analysis, secrets and dependency checks.
+
+    No network access to the target occurs. Dependency analysis reaches a public
+    advisory database, and only with --allow-advisory-network.
+    """
+    resolved_data_dir = _data_dir(data_dir)
+    options = code_scan_service.CodeScanOptions(
+        path=path.expanduser().resolve(),
+        profile=profile,
+        adapters=tuple(_split_csv(adapters)),
+        checks=tuple(_split_csv(checks)),
+        allow_advisory_network=allow_advisory_network,
+    )
+
+    try:
+        result, _report_dir = code_scan_service.execute(options, resolved_data_dir)
+    except code_scan_service.ScanInputError as exc:
+        console.print(str(exc))
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+    except KeyboardInterrupt:
+        console.print("Cancelled. Partial results, if any, were saved.")
+        raise typer.Exit(ExitCode.CANCELLED) from None
+
+    SESSION.json_output = format == "json"
+    if format == "json":
+        stored = reports.load(resolved_data_dir, result.scan.scan_id)
+        if stored is not None:
+            console.print_json(reports.render_json_document(stored))
+    else:
+        _print_banner(format)
+        show = reports.load(resolved_data_dir, result.scan.scan_id)
+        if show is not None:
+            # render_summary already prints the report location and the disclaimer.
+            reports.render_summary(console, show)
+
+    raise typer.Exit(_scan_exit_code(result))
+
+
+def _split_csv(value: str | None) -> list[str]:
+    if not value:
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _scan_exit_code(result: object) -> ExitCode:
+    """Map an orchestrated result to the documented exit code.
+
+    Order matters: findings win over a partial run so CI still fails the build,
+    but a run where nothing executed is an engine error, never a pass.
+    """
+    from securion.models import ScanStatus
+
+    scan = getattr(result, "scan", None)
+    findings = getattr(result, "findings", [])
+    if findings:
+        return ExitCode.FINDINGS
+    if scan is not None and scan.status is ScanStatus.COMPLETED:
+        return ExitCode.OK
+    if scan is not None and scan.status is ScanStatus.CANCELLED:
+        return ExitCode.CANCELLED
+    if scan is not None and scan.status is ScanStatus.FAILED:
+        return ExitCode.ENGINE_ERROR
+    return ExitCode.ENGINE_ERROR
 
 
 @mobile_app.command("scan")

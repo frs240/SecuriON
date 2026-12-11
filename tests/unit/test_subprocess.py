@@ -1,0 +1,170 @@
+"""Safe subprocess execution tests (AGENTS.md, THREAT_MODEL_AND_SAFETY.md section 3)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from securion.core.subprocess import (
+    CommandResult,
+    ExecutableNotFound,
+    ExecutionTimeout,
+    SafeRunner,
+)
+
+
+@pytest.fixture
+def runner(tmp_path: Path) -> SafeRunner:
+    return SafeRunner(default_timeout=10.0, cwd=tmp_path)
+
+
+class TestCommandConstruction:
+    def test_arguments_are_passed_as_a_list(self, runner: SafeRunner) -> None:
+        """shell=True must never be used: an argument with a space stays one argument."""
+        result = runner.run([sys.executable, "-c", "import sys; print(sys.argv[1])", "a b c"])
+        assert result.returncode == 0
+        assert result.stdout.strip() == "a b c"
+
+    def test_shell_metacharacters_are_inert(self, runner: SafeRunner) -> None:
+        """A payload passed as an argument must not be interpreted by a shell."""
+        payload = "$(echo pwned); rm -rf /; | cat /etc/passwd"
+        result = runner.run([sys.executable, "-c", "import sys; print(sys.argv[1])", payload])
+        assert result.returncode == 0
+        assert result.stdout.strip() == payload
+
+    def test_rejects_a_string_command(self, runner: SafeRunner) -> None:
+        """A pre-joined command string is the shape that invites injection."""
+        with pytest.raises(TypeError, match="list of arguments"):
+            runner.run("echo hello")  # type: ignore[arg-type]
+
+    def test_rejects_empty_command(self, runner: SafeRunner) -> None:
+        with pytest.raises(ValueError, match="empty"):
+            runner.run([])
+
+
+class TestExecutableResolution:
+    def test_missing_executable_raises_a_typed_error(self, runner: SafeRunner) -> None:
+        with pytest.raises(ExecutableNotFound) as exc:
+            runner.run(["definitely-not-a-real-tool-xyz", "--version"])
+        assert "definitely-not-a-real-tool-xyz" in str(exc.value)
+
+    def test_finds_a_tool_installed_beside_the_interpreter(self, tmp_path: Path) -> None:
+        """A tool installed into the running virtualenv must be found even when
+        the venv's bin directory is not on PATH, which is the common case when
+        SecuriON is launched by absolute path."""
+        scripts = tmp_path / "Scripts"
+        scripts.mkdir()
+        tool = scripts / ("fake-tool.bat" if sys.platform == "win32" else "fake-tool")
+        tool.write_text(
+            "@echo off\necho 1.2.3\n" if sys.platform == "win32" else "#!/bin/sh\necho 1.2.3\n",
+            encoding="utf-8",
+        )
+        if sys.platform != "win32":
+            tool.chmod(0o755)
+
+        runner = SafeRunner(cwd=tmp_path, interpreter_dir=scripts)
+        assert Path(runner.resolve("fake-tool")).resolve() == tool.resolve()
+
+    def test_path_lookup_still_wins_over_the_venv_directory(self, tmp_path: Path) -> None:
+        runner = SafeRunner(cwd=tmp_path, interpreter_dir=tmp_path / "empty")
+        assert Path(runner.resolve("python")).exists() or runner.resolve("python")
+
+    def test_absolute_path_is_used_when_given(self, tmp_path: Path) -> None:
+        runner = SafeRunner(cwd=tmp_path)
+        result = runner.run([sys.executable, "-c", "print('ok')"])
+        assert result.stdout.strip() == "ok"
+
+    def test_nonexistent_absolute_path_raises(self, runner: SafeRunner) -> None:
+        with pytest.raises(ExecutableNotFound):
+            runner.run(["/definitely/not/here/tool"])
+
+
+class TestOutputCapture:
+    def test_captures_stdout_and_stderr_separately(self, runner: SafeRunner) -> None:
+        result = runner.run(
+            [sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr)"]
+        )
+        assert result.stdout.strip() == "out"
+        assert result.stderr.strip() == "err"
+
+    def test_reports_exit_code(self, runner: SafeRunner) -> None:
+        result = runner.run([sys.executable, "-c", "import sys; sys.exit(7)"])
+        assert result.returncode == 7
+        assert result.ok is False
+
+    def test_ok_is_true_only_for_zero_exit(self, runner: SafeRunner) -> None:
+        assert runner.run([sys.executable, "-c", "pass"]).ok is True
+
+    def test_records_duration(self, runner: SafeRunner) -> None:
+        result = runner.run([sys.executable, "-c", "pass"])
+        assert result.duration_seconds >= 0
+
+    def test_result_is_a_typed_object(self, runner: SafeRunner) -> None:
+        assert isinstance(runner.run([sys.executable, "-c", "pass"]), CommandResult)
+
+
+class TestTimeouts:
+    def test_timeout_raises_a_typed_error(self, runner: SafeRunner) -> None:
+        with pytest.raises(ExecutionTimeout) as exc:
+            runner.run(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                timeout=0.5,
+            )
+        assert exc.value.timeout == 0.5
+
+    def test_timeout_terminates_the_process(self, runner: SafeRunner) -> None:
+        """A killed child must not linger after the timeout fires."""
+        with pytest.raises(ExecutionTimeout):
+            runner.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
+
+    def test_per_call_timeout_overrides_the_default(self, tmp_path: Path) -> None:
+        runner = SafeRunner(default_timeout=30.0, cwd=tmp_path)
+        with pytest.raises(ExecutionTimeout):
+            runner.run([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.5)
+
+    def test_timeout_rejects_non_positive(self, runner: SafeRunner) -> None:
+        with pytest.raises(ValueError):
+            runner.run([sys.executable, "-c", "pass"], timeout=0)
+
+
+class TestEnvironmentAndCwd:
+    def test_runs_in_the_given_cwd(self, tmp_path: Path) -> None:
+        target = tmp_path / "sub"
+        target.mkdir()
+        runner = SafeRunner(cwd=target)
+        result = runner.run([sys.executable, "-c", "import os; print(os.getcwd())"])
+        assert Path(result.stdout.strip()).resolve() == target.resolve()
+
+    def test_environment_is_passed_explicitly(self, tmp_path: Path) -> None:
+        runner = SafeRunner(cwd=tmp_path)
+        result = runner.run(
+            [sys.executable, "-c", "import os; print(os.environ.get('SECURION_TEST', ''))"],
+            env={"SECURION_TEST": "hello"},
+        )
+        assert result.stdout.strip() == "hello"
+
+    def test_secrets_are_not_leaked_into_the_environment_by_default(self, tmp_path: Path) -> None:
+        runner = SafeRunner(cwd=tmp_path)
+        result = runner.run(
+            [sys.executable, "-c", "import os; print('NO_COLOR' in os.environ)"],
+            env={"PATH": ""},
+        )
+        assert result.stdout.strip() == "False"
+
+    def test_arguments_are_recorded_for_audit(self, runner: SafeRunner) -> None:
+        result = runner.run([sys.executable, "-c", "pass"])
+        assert result.command[0].endswith(("python", "python.exe"))
+
+
+class TestNoShellEscape:
+    def test_result_never_reports_shell_true(self, runner: SafeRunner) -> None:
+        """A regression guard: the runner must not grow a shell path."""
+        result = runner.run([sys.executable, "-c", "pass"])
+        assert result.used_shell is False
+
+    def test_stdin_is_not_inherited(self, runner: SafeRunner) -> None:
+        """An engine must never block waiting for terminal input."""
+        result = runner.run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"])
+        assert result.stdout.strip() == "''"

@@ -88,9 +88,9 @@ def _location_block(finding: Finding) -> str:
     """
     loc = finding.code_location
     if loc is None:
-        asset = (
-            f"Asset: <code>{_esc(finding.location)}</code> &middot; " if finding.location else ""
-        )
+        # No source location. Name the asset the finding belongs to, then say
+        # plainly that no location was reported rather than implying one.
+        asset = f"Asset: <code>{_esc(finding.location or finding.asset_id)}</code> &middot; "
         return (
             f'<p class="meta">{asset}<strong>Location unavailable</strong> '
             "(engine did not report a source location)</p>"

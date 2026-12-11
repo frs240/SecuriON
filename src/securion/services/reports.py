@@ -18,7 +18,7 @@ from rich.text import Text
 
 from securion.models import DISCLAIMER, Evidence, Finding, Scan, ToolRun
 from securion.reporting.html import render_html
-from securion.reporting.json import render_json
+from securion.reporting.json import build_report, render_json
 from securion.storage.database import Database
 from securion.storage.repository import ScanRepository
 from securion.terminal import severity_style, status_text, table_box
@@ -55,6 +55,15 @@ def open_database(data_dir: Path) -> Database:
     db = Database(data_dir / "securion.db")
     db.migrate()
     return db
+
+
+def render_json_document(result: ScanResult) -> str:
+    """The JSON report document as text, for `--format json` output."""
+    return render_json(result.scan, result.findings, result.evidence, result.tool_runs)
+
+
+def report_document(result: ScanResult) -> dict:
+    return build_report(result.scan, result.findings, result.evidence, result.tool_runs)
 
 
 def list_scans(data_dir: Path, limit: int = 50) -> list[Scan]:

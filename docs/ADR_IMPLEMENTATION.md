@@ -129,3 +129,82 @@ prompt on stdin reads EOF or hangs the pipeline.
 
 **Consequences.** `securion | grep ...` cannot block. Scripts that want the menu
 must allocate a TTY.
+## ADR-015: Semgrep as the primary SAST engine
+
+Status: **Accepted**.
+
+**Decision.** Semgrep OSS is the SAST adapter, and SecuriON vendors its own rule
+pack in `rules/python/security.yaml` rather than fetching a registry pack.
+
+**Context.** `IMPLEMENTATION_PLAN.md` lists Semgrep and CodeQL as candidates and
+requires the choice be recorded before integration. Evaluated against the stated
+criteria: Semgrep emits stable JSON with file, line and column per match (verified
+at 1.189.0); it installs from PyPI on Windows and Linux; it runs fully offline; and
+its licence places no restriction on this use. CodeQL carries licensing and
+workflow constraints the plan explicitly warns about.
+
+**Consequences.** Scans never depend on the network for rules, and
+`SemgrepAdapter.ruleset_version()` records a hash of the pack, so a scan states
+exactly which rules produced it. The rule pack is now a maintained asset: adding a
+rule is a code change with tests, not a config tweak. Semgrep's per-process startup
+costs seconds, so availability is cached per adapter instance.
+
+## ADR-016: Secret scanning is built in, not delegated to Gitleaks
+
+Status: **Accepted**.
+
+**Decision.** Secret detection is a SecuriON-owned pattern scanner
+(`adapters/secrets.py`), not a wrapped Gitleaks binary.
+
+**Context.** `IMPLEMENTATION_PLAN.md` lists Gitleaks as a candidate. Two facts
+changed the trade-off. First, redaction (`evidence/redact.py`) already needs the
+same provider-token patterns, so a second implementation would be duplicated
+maintenance. Second, the property that matters most for this finding class is that
+the matched value never reaches output, and only code built for that guarantee can
+enforce it: the adapter records the location and credential type, marks evidence
+sensitive and non-exportable, and writes no raw artifact at all.
+
+**Consequences.** The scanner finds recognised token formats, private-key blocks
+and literal credential assignments, with placeholder and environment-indirection
+suppression to limit false positives. It is weaker than an entropy-based scanner on
+unusual secret formats; that weakness is documented in `docs/PHASE2_NOTES.md`
+rather than hidden.
+
+## ADR-017: Advisory lookups require explicit, informed consent
+
+Status: **Accepted**.
+
+**Decision.** The `pip-audit` adapter performs no work unless the caller passes
+`--allow-advisory-network`. Its descriptor declares `requires_network=True`, and
+the refusal message names the advisory service and states exactly what would be
+sent.
+
+**Context.** `PRD.md` non-goals and ADR-004 require local-first behaviour and
+explicit opt-in for external services. A dependency audit cannot be performed
+offline without a local advisory database. Separately, `NETWORK_CAPABILITIES` in
+`adapters/base.py` deliberately omits SCA, because reaching a public advisory
+database is a different axis from reaching the assessment target, and conflating
+them would make the scope gate's meaning ambiguous.
+
+**Consequences.** The default run of `securion code scan` sends nothing anywhere.
+Dependency findings require a deliberate flag, and the report records the check as
+`NOT_RUN` with the consent reason when the flag is absent. `--fix` is never passed,
+so SecuriON never modifies a user's dependencies.
+
+## ADR-018: The orchestrator derives scan status from what actually ran
+
+Status: **Accepted**.
+
+**Decision.** `Scan.status` is computed from the recorded `ToolRun` statuses: all
+`NOT_RUN` → `failed`; any `ERROR`/`TIMEOUT`/`PARTIAL`/`NOT_RUN` → `partial`;
+cancelled → `cancelled`; otherwise `completed`.
+
+**Context.** `ARCHITECTURE.md` section 8 requires one execution state per test and
+forbids presenting a failed scanner as a clean result. A scan where nothing ran is
+the dangerous case: it has zero findings, so a naive implementation would report
+success.
+
+**Consequences.** A scan in which every adapter was unavailable exits `4` with
+status `failed` and an explicit limitation line, never `0`. A scan that genuinely
+ran and found nothing stays `completed` with exit `0`; the report carries the
+disclaimer that this does not prove the target is secure.

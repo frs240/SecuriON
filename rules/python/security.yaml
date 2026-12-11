@@ -1,0 +1,206 @@
+rules:
+  - id: securion.python.sql-injection.string-concat
+    languages: [python]
+    severity: ERROR
+    message: >-
+      User input is concatenated into a SQL statement. An attacker who controls
+      this value can alter the query.
+    metadata:
+      category: injection
+      sub_category: sql
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp:
+        - "A03:2021 - Injection"
+      confidence: MEDIUM
+      impact: An attacker could read or modify database contents.
+      recommendation: Use a parameterized query and pass the value as a bound parameter.
+    patterns:
+      - pattern-either:
+          - pattern: $CURSOR.execute("..." + $X, ...)
+          - pattern: $CURSOR.execute("..." % $X, ...)
+          - pattern: $CURSOR.execute($SQL + $X, ...)
+          - pattern: $CURSOR.execute($SQL % $X, ...)
+          - pattern: $CURSOR.executemany("..." + $X, ...)
+      - pattern-not: $CURSOR.execute("...", ...)
+
+  - id: securion.python.command-injection.shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A subprocess is invoked with shell=True. If any part of the command is
+      influenced by user input, it becomes a command injection.
+    metadata:
+      category: injection
+      sub_category: command
+      cwe:
+        - "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp:
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      impact: An attacker could execute arbitrary commands on the host.
+      recommendation: >-
+        Pass an argument list with shell=False, and validate the values against an
+        allowlist.
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$FN(..., shell=True, ...)
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: commands.getoutput(...)
+
+  - id: securion.python.insecure-deserialization.pickle
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Untrusted data is deserialized with a format that can execute code.
+    metadata:
+      category: insecure_deserialization
+      sub_category: pickle
+      cwe:
+        - "CWE-502: Deserialization of Untrusted Data"
+      owasp:
+        - "A08:2021 - Software and Data Integrity Failures"
+      confidence: HIGH
+      impact: Deserializing hostile data can execute arbitrary code.
+      recommendation: Use a data-only format such as JSON, or sign the payload.
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: pickle.load(...)
+          - pattern: yaml.load($DATA)
+          - pattern: yaml.unsafe_load(...)
+
+  - id: securion.python.path-traversal.open
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A file path is built by concatenating or joining a value that may be
+      user-controlled, without resolving it against a base directory.
+    metadata:
+      category: path_traversal
+      sub_category: file_read
+      cwe:
+        - "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      confidence: LOW
+      impact: An attacker may read or write files outside the intended directory.
+      recommendation: >-
+        Resolve the path and verify it stays inside the intended base directory
+        before opening it.
+    patterns:
+      - pattern-either:
+          - pattern: open($BASE + $X, ...)
+          - pattern: open(os.path.join($BASE, $X), ...)
+      - pattern-not-inside: |
+          if os.path.abspath(...).startswith(...):
+              ...
+
+  - id: securion.python.weak-crypto.md5-sha1
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A cryptographically broken hash is used. MD5 and SHA-1 are unsuitable for
+      signatures, password storage and integrity checks.
+    metadata:
+      category: insecure_cryptography
+      sub_category: weak_hash
+      cwe:
+        - "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+      confidence: HIGH
+      impact: Collisions can be constructed, so the digest cannot be trusted.
+      recommendation: Use SHA-256 or better; for passwords use a dedicated KDF.
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+          - pattern: hashlib.new("md5", ...)
+          - pattern: hashlib.new("sha1", ...)
+
+  - id: securion.python.weak-random.security
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The `random` module is not cryptographically secure. Tokens, session
+      identifiers and passwords generated with it are predictable.
+    metadata:
+      category: insecure_cryptography
+      sub_category: weak_random
+      cwe:
+        - "CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator"
+      confidence: MEDIUM
+      impact: An attacker may predict generated values.
+      recommendation: Use the `secrets` module for security-sensitive values.
+    patterns:
+      - pattern-either:
+          - pattern: random.random()
+          - pattern: random.randint(...)
+          - pattern: random.choice(...)
+          - pattern: random.getrandbits(...)
+      - pattern-not-inside: |
+          import secrets
+          ...
+
+  - id: securion.python.tls-verification-disabled
+    languages: [python]
+    severity: ERROR
+    message: >-
+      TLS certificate verification is disabled, so the connection cannot detect
+      an impersonated server.
+    metadata:
+      category: insecure_configuration
+      sub_category: tls
+      cwe:
+        - "CWE-295: Improper Certificate Validation"
+      confidence: HIGH
+      impact: A man-in-the-middle can read or alter the traffic.
+      recommendation: Remove the override and fix the trust store instead.
+    patterns:
+      - pattern-either:
+          - pattern: requests.$FN(..., verify=False, ...)
+          - pattern: $SESSION.verify = False
+          - pattern: ssl._create_unverified_context(...)
+          - pattern: ssl.create_default_context(...)
+
+  - id: securion.python.debug-enabled
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Debug mode is enabled. In a web framework this typically exposes an
+      interactive debugger and stack traces to anyone who can trigger an error.
+    metadata:
+      category: insecure_configuration
+      sub_category: debug
+      cwe:
+        - "CWE-489: Active Debug Code"
+      confidence: MEDIUM
+      impact: Stack traces and, with the Werkzeug debugger, code execution.
+      recommendation: Drive debug mode from an environment variable and default it to off.
+    patterns:
+      - pattern-either:
+          - pattern: $APP.run(..., debug=True, ...)
+          - pattern: $APP.debug = True
+
+  - id: securion.python.xss.raw-html-response
+    languages: [python]
+    severity: WARNING
+    message: >-
+      User-controlled content is returned as raw HTML, which allows cross-site
+      scripting unless it has been escaped or sanitized first.
+    metadata:
+      category: xss
+      sub_category: response
+      cwe:
+        - "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp:
+        - "A03:2021 - Injection"
+      confidence: LOW
+      impact: An attacker could run script in a victim's browser session.
+      recommendation: >-
+        Render through the template engine's autoescaping, or sanitize with a
+        reviewed HTML sanitizer before marking content safe.
+    patterns:
+      - pattern-either:
+          - pattern: return $X.format(...)
+          - pattern: Markup($X)
+          - pattern: mark_safe($X)
+          - pattern: HttpResponse($X)

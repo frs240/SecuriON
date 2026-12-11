@@ -7,10 +7,15 @@ web applications, APIs, Android applications, and their source code: external sc
 SecuriON-owned checks, with consistent scope management, a normalized finding model, evidence
 handling, validation state, and HTML/JSON reporting.
 
-> **Status: Phase 1 — foundation only.** This release implements the package skeleton, CLI,
-> `doctor`, configuration and scope validation, the common data model, SQLite persistence, and
-> report rendering. **No scanner adapters are implemented yet.** Commands that would perform an
-> assessment exit with `NOT_IMPLEMENTED` and code `3`; they do not simulate a scan.
+> **Status: Phase 2 — source-code assessment.** Phase 1 delivered the foundation (CLI,
+> `doctor`, configuration and scope validation, data model, SQLite persistence, reporting).
+> Phase 2 adds real scanner adapters and `securion code scan`.
+>
+> **Implemented:** static analysis (Semgrep 1.189.0), secret detection (built-in), dependency
+> audit (pip-audit 2.10.1).
+> **Not implemented:** web/API assessment (Phase 3), Android APK and source assessment
+> (Phase 4), runtime testing (Phase 5). Those commands still exit `3` with
+> `NOT IMPLEMENTED`; nothing is simulated.
 
 ## Install
 
@@ -26,6 +31,12 @@ python -m pip install -e ".[dev]"
 
 Requires Python 3.11 or newer.
 
+Optional engines (detected by `securion doctor`; never downloaded for you):
+
+```bash
+python -m pip install semgrep pip-audit
+```
+
 ## Quickstart
 
 ```bash
@@ -35,7 +46,7 @@ securion config validate --file ./securion.yaml
 securion                       # interactive menu (TTY only)
 ```
 
-## Commands available in Phase 1 
+## Commands available now 
 
 | Command | Purpose |
 |---|---|
@@ -44,6 +55,7 @@ securion                       # interactive menu (TTY only)
 | `securion doctor` | Python, OS, package, config, database and adapter availability |
 | `securion config validate --file PATH` | Validate a config file |
 | `securion scope validate --file PATH` | Validate a scope/authorization file |
+| **`securion code scan --path DIR`** | **Assess source code (Phase 2)** |
 | `securion scan list` | List persisted scans |
 | `securion report show SCAN_ID` | Terminal summary from stored results |
 | `securion report export SCAN_ID --format html\|json` | Export from stored results |
@@ -51,6 +63,49 @@ securion                       # interactive menu (TTY only)
 
 Report export never launches a second scan: terminal output and exported reports are both
 rendered from the same persisted result.
+
+## Source-code assessment
+
+```bash
+# everything that applies to a codebase
+securion code scan --path ./my-project
+
+# pick groups, or name adapters directly
+securion code scan --path ./my-project --checks secrets
+securion code scan --path ./my-project --adapters semgrep,securion-secrets
+
+# machine-readable
+securion code scan --path ./my-project --format json
+```
+
+| Option | Effect |
+|---|---|
+| `--path DIR` | Source directory to assess (required) |
+| `--profile` | `static` only. A network profile is rejected, not silently downgraded |
+| `--checks` | Comma-separated groups: `sast`, `secrets`, `dependencies` |
+| `--adapters` | Comma-separated adapter ids; overrides `--checks` |
+| `--allow-advisory-network` | Consent to query a public vulnerability database |
+| `--format` | `table` (default) or `json` |
+
+Adapters:
+
+| Adapter | Check | Engine | Network |
+|---|---|---|---|
+| `semgrep` | `sast` | Semgrep OSS | none |
+| `securion-secrets` | `secrets` | built in | none |
+| `pip-audit` | `dependencies` | pip-audit | **opt-in**, advisory database only |
+
+Every finding carries the file, line and column the engine reported, its rule id,
+engine name and version, severity, confidence and validation status. If an engine
+does not report a location, the output says `Location unavailable` — a line number
+is never invented. A check whose engine is absent is `NOT RUN`, never `PASS`.
+
+Dependency analysis is off by default. It needs `--allow-advisory-network`, which
+sends each dependency's name and version to a public advisory database and nothing
+else. SecuriON never modifies your dependencies.
+
+Reports are written to `<data-dir>/reports/<scan-id>/`: `index.html`,
+`report.json`, `metadata.json`, and `raw/<adapter>/` with the engine's own output.
 
 ## Interactive menu
 
@@ -123,7 +178,7 @@ The product specification lives in [`securion-blueprint/`](securion-blueprint/):
 - [`docs/ADR.md`](securion-blueprint/docs/ADR.md)
 - [`docs/REFERENCES.md`](securion-blueprint/docs/REFERENCES.md)
 
-Implementation notes for Phase 1: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md).
+Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md).
 
 ## Development
 
