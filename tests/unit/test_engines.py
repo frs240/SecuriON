@@ -223,3 +223,66 @@ class TestRealProbe:
 def test_every_engine_can_be_detected_without_raising(engine_id: str) -> None:
     result = detect(ENGINES_BY_ID[engine_id], which=which_returning(None), probe=lambda _: None)
     assert isinstance(result, Detection)
+
+
+class TestVersionCompatibility:
+    """V2.1 §4 step 3: validate that a detected installation is supported."""
+
+    def test_a_version_below_the_minimum_is_incompatible(self) -> None:
+        definition = engine(minimum_version="2.0.0")
+        result = detect(
+            definition, which=which_returning("/bin/test-engine"), probe=lambda _: "1.9.9"
+        )
+
+        assert result.status is EngineStatus.INCOMPATIBLE
+        assert not result.is_usable
+        assert "1.9.9" in result.detail
+
+    def test_the_minimum_version_itself_is_accepted(self) -> None:
+        definition = engine(minimum_version="2.0.0")
+        result = detect(
+            definition, which=which_returning("/bin/test-engine"), probe=lambda _: "2.0.0"
+        )
+
+        assert result.status is EngineStatus.AVAILABLE
+
+    def test_a_newer_version_is_accepted(self) -> None:
+        definition = engine(minimum_version="2.0.0")
+        result = detect(
+            definition, which=which_returning("/bin/test-engine"), probe=lambda _: "2.1.0"
+        )
+
+        assert result.status is EngineStatus.AVAILABLE
+
+    def test_a_version_prefixed_with_a_name_is_still_parsed(self) -> None:
+        """Engines print `semgrep 1.189.0` or `v1.189.0`; the number is what matters."""
+        definition = engine(minimum_version="2.0.0")
+        result = detect(
+            definition,
+            which=which_returning("/bin/test-engine"),
+            probe=lambda _: "test-engine 2.5.1",
+        )
+
+        assert result.status is EngineStatus.AVAILABLE
+        assert result.version == "test-engine 2.5.1"
+
+    def test_an_unparseable_version_does_not_fail_the_engine(self) -> None:
+        """A tool that prints something odd is found, not rejected. Guessing that it is
+        too old would be worse than admitting the version could not be compared."""
+        definition = engine(minimum_version="2.0.0")
+        result = detect(
+            definition,
+            which=which_returning("/bin/test-engine"),
+            probe=lambda _: "built from source",
+        )
+
+        assert result.status is EngineStatus.AVAILABLE
+
+    def test_without_a_minimum_no_comparison_happens(self) -> None:
+        result = detect(engine(), which=which_returning("/bin/t"), probe=lambda _: "0.0.1")
+
+        assert result.status is EngineStatus.AVAILABLE
+
+    def test_semgrep_declares_no_minimum_yet_so_nothing_is_rejected(self) -> None:
+        """A minimum that is not verified against real releases would invent a rule."""
+        assert ENGINES_BY_ID["semgrep"].minimum_version is None

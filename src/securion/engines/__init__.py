@@ -15,6 +15,7 @@ Two rules from V2.1 decide the behaviour:
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -66,6 +67,25 @@ class EngineDefinition:
     @property
     def is_executable(self) -> bool:
         return bool(self.executable_names)
+
+
+#: A version number inside a version string: `semgrep 1.189.0` and `v1.189.0` both
+#: contain `1.189.0`. Numeric parts are compared as integers, so 1.9.9 < 1.10.0.
+_VERSION_RE = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+
+
+def parse_version(text: str | None) -> tuple[int, ...] | None:
+    """Extract a comparable version tuple, or ``None`` when there is no number.
+
+    ``None`` is the honest answer for a string like "built from source": refusing an
+    engine because its version could not be read would be guessing that it is too old.
+    """
+    if not text:
+        return None
+    match = _VERSION_RE.search(text)
+    if match is None:
+        return None
+    return tuple(int(part) for part in match.groups() if part is not None)
 
 
 #: The six engines V2.1 names, in the order that document lists them.
@@ -243,6 +263,18 @@ def detect(
             detail=f"found at {found} but its version could not be read",
         )
 
+    if engine.minimum_version and not _meets_minimum(version, engine.minimum_version):
+        return Detection(
+            engine_id=engine.engine_id,
+            status=EngineStatus.INCOMPATIBLE,
+            path=found,
+            version=version,
+            detail=(
+                f"{stale_note}found {version}, but this release supports "
+                f"{engine.minimum_version} or newer"
+            ),
+        )
+
     return Detection(
         engine_id=engine.engine_id,
         status=EngineStatus.AVAILABLE,
@@ -250,6 +282,20 @@ def detect(
         version=version,
         detail=f"{stale_note}found at {found}",
     )
+
+
+def _meets_minimum(version_text: str, minimum: str) -> bool:
+    """True unless a real comparison shows the found version is older.
+
+    An unreadable version on either side returns True: the engine is reported present
+    with its raw version string, because inventing an incompatibility from a string
+    nobody could parse would block a working tool.
+    """
+    found = parse_version(version_text)
+    required = parse_version(minimum)
+    if found is None or required is None:
+        return True
+    return found >= required
 
 
 def detect_all(**kwargs: object) -> list[Detection]:
