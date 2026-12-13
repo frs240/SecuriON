@@ -17,6 +17,7 @@ from securion.models.common import (
     ValidationStatus,
 )
 from securion.models.location import CodeLocation
+from securion.models.provenance import Provenance
 
 #: Bumped when the fingerprint recipe changes, so old and new IDs never collide.
 FINGERPRINT_VERSION = "v1"
@@ -53,6 +54,12 @@ class Finding(BaseModel):
     source_adapter: str = "securion"
     source_rule_id: str | None = None
     source_tool_version: str | None = None
+
+    #: Where each engine's report of this finding came from. A list because V2 §6
+    #: keeps every independent source rather than choosing one arbitrarily.
+    #: Deliberately excluded from the fingerprint: upgrading an engine must not make
+    #: an existing finding look new.
+    provenance: list[Provenance] = Field(default_factory=list)
 
     references: list[dict[str, Any]] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)

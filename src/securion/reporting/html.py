@@ -165,6 +165,53 @@ def _tests_table(tests: dict[str, Any]) -> str:
     return "\n".join(rows)
 
 
+def _coverage_block(coverage: dict[str, Any]) -> str:
+    """Per-check coverage, rendered from the same document the JSON report uses.
+
+    A check that did not run is shown with its status and reason, never folded into a
+    count that reads as success. The summary line states the scan is incomplete when
+    any check is, so the page cannot imply full coverage it does not have.
+    """
+    checks = coverage.get("checks") or []
+    summary = coverage.get("summary") or {}
+    if not checks:
+        return (
+            "<p><strong>No checks were recorded.</strong> Nothing was assessed; this is "
+            "not a clean result.</p>"
+        )
+
+    rows = [
+        "<table><thead><tr><th>Check</th><th>Category</th><th>Status</th>"
+        "<th>Engine</th><th>Findings</th><th>Reason if not run</th></tr></thead><tbody>"
+    ]
+    for check in checks:
+        rows.append(
+            "<tr>"
+            f"<td><code>{_esc(check['check_id'])}</code></td>"
+            f"<td>{_esc(check['category'])}</td>"
+            f"<td>{_esc(check['status'])}</td>"
+            f"<td>{_esc(check['engine'])}</td>"
+            f"<td>{_esc(check['findings'])}</td>"
+            f"<td>{_esc(check['reason'] or '-')}</td>"
+            "</tr>"
+        )
+    rows.append("</tbody></table>")
+
+    if summary.get("complete"):
+        headline = (
+            f"<p>{_esc(summary.get('checks', len(checks)))} check(s); every selected "
+            "check finished.</p>"
+        )
+    else:
+        incomplete = ", ".join(summary.get("incomplete_checks") or [])
+        headline = (
+            '<p class="notice"><strong>This scan is incomplete.</strong> '
+            f"These checks did not finish: {_esc(incomplete)}. A category with an "
+            "unfinished check is not a passing category.</p>"
+        )
+    return headline + "\n".join(rows)
+
+
 def _tool_runs_table(tool_runs: list[ToolRun]) -> str:
     if not tool_runs:
         return "<p>The following engine runs were recorded: none.</p>"
@@ -225,6 +272,8 @@ def render_html(
         else "<p>No exportable evidence recorded.</p>"
     )
 
+    coverage_block = _coverage_block(report["coverage"])
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -263,6 +312,9 @@ target type <code>{_esc(meta["target_type"])}</code>, status <code>{_esc(meta["s
 
 <h2>Test execution</h2>
 {_tests_table(meta["tests"])}
+
+<h2>Coverage</h2>
+{coverage_block}
 
 <h2>Findings</h2>
 {finding_blocks}

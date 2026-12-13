@@ -10,6 +10,7 @@ import json
 from typing import Any
 
 from securion.models import DISCLAIMER, Evidence, Finding, Scan, ToolRun
+from securion.reporting.coverage import build_coverage, summarise
 
 REPORT_SCHEMA_VERSION = "1.0.0"
 
@@ -47,6 +48,7 @@ def _finding_payload(finding: Finding) -> dict[str, Any]:
         "source_adapter": finding.source_adapter,
         "source_rule_id": finding.source_rule_id,
         "source_tool_version": finding.source_tool_version,
+        "provenance": [record.to_dict() for record in finding.provenance],
         "references": finding.references,
         "evidence_ids": finding.evidence_ids,
         "cwe_ids": finding.cwe_ids,
@@ -83,6 +85,7 @@ def build_report(
     """Assemble the report document from persisted records."""
     summary = scan.summarize(findings, tool_runs)
     exportable_evidence = [e for e in evidence if e.exportable]
+    coverage_rows = build_coverage(tool_runs, findings)
     return {
         "schema_version": REPORT_SCHEMA_VERSION,
         "scan": {
@@ -112,6 +115,10 @@ def build_report(
             "total": summary.total,
             "by_severity": summary.by_severity,
             "by_validation": summary.by_validation,
+        },
+        "coverage": {
+            "checks": [row.to_dict() for row in coverage_rows],
+            "summary": summarise(coverage_rows),
         },
         "findings": [_finding_payload(f) for f in sorted(findings, key=lambda f: f.fingerprint)],
         "evidence": [
