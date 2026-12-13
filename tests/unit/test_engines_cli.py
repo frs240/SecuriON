@@ -173,3 +173,94 @@ class TestSetupInstall:
         result = run("setup", "semgrep", "--dry-run", "--data-dir", str(tmp_path))
 
         assert "installed and verified" not in result.stdout.lower()
+
+
+class TestBinarySetup:
+    """`setup <engine> --from-url ... --checksum ...` (V2.1 §4, §5)."""
+
+    URL = "https://github.com/gitleaks/gitleaks/releases/download/v8/gitleaks.tar.gz"
+
+    def test_a_binary_engine_without_a_url_explains_what_to_supply(self, tmp_path) -> None:
+        result = run("setup", "gitleaks", "--dry-run", "--data-dir", str(tmp_path))
+
+        assert result.exit_code in {0, 3}
+        assert "--from-url" in result.stdout
+
+    def test_a_url_without_a_checksum_is_refused(self, tmp_path) -> None:
+        """Installing an unverified binary is the thing the checksum exists to prevent."""
+        result = run(
+            "setup", "gitleaks", "--from-url", self.URL, "--yes", "--data-dir", str(tmp_path)
+        )
+
+        assert result.exit_code == 2
+        assert "checksum" in result.stdout.lower()
+
+    def test_a_checksum_without_a_url_is_refused(self, tmp_path) -> None:
+        result = run(
+            "setup", "gitleaks", "--checksum", "a" * 64, "--yes", "--data-dir", str(tmp_path)
+        )
+
+        assert result.exit_code == 2
+
+    def test_a_dry_run_with_a_url_and_checksum_downloads_nothing(self, tmp_path) -> None:
+        result = run(
+            "setup",
+            "gitleaks",
+            "--from-url",
+            self.URL,
+            "--checksum",
+            "a" * 64,
+            "--dry-run",
+            "--data-dir",
+            str(tmp_path),
+        )
+
+        assert result.exit_code in {0, 3}
+        assert "dry run" in result.stdout.lower() or "would install" in result.stdout.lower()
+
+    def test_a_non_https_url_is_refused(self, tmp_path) -> None:
+        result = run(
+            "setup",
+            "gitleaks",
+            "--from-url",
+            "http://example.test/g.tar.gz",
+            "--checksum",
+            "a" * 64,
+            "--yes",
+            "--data-dir",
+            str(tmp_path),
+        )
+
+        assert result.exit_code != 0
+        assert "https" in result.stdout.lower()
+
+    def test_a_malformed_checksum_is_refused(self, tmp_path) -> None:
+        result = run(
+            "setup",
+            "gitleaks",
+            "--from-url",
+            self.URL,
+            "--checksum",
+            "nothex",
+            "--yes",
+            "--data-dir",
+            str(tmp_path),
+        )
+
+        assert result.exit_code == 2
+
+    def test_a_pip_engine_rejects_the_binary_flags(self, tmp_path) -> None:
+        result = run(
+            "setup",
+            "semgrep",
+            "--from-url",
+            self.URL,
+            "--checksum",
+            "a" * 64,
+            "--yes",
+            "--data-dir",
+            str(tmp_path),
+        )
+
+        assert result.exit_code == 2
+        assert "pip" in result.stdout.lower()

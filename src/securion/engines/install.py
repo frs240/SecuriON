@@ -133,15 +133,8 @@ def install(
 
     plan = build_pip_plan(engine, python_executable=python_executable or sys.executable)
 
-    if not confirmed:
-        return InstallOutcome(
-            engine_id=engine.engine_id,
-            status=detection.status,
-            detail="not installed: consent was not given",
-            plan=plan,
-            cancelled=True,
-        )
-
+    # Order matters: a dry run reports the plan whether or not consent was given, because
+    # showing what would happen is how a user decides whether to consent.
     if dry_run:
         return InstallOutcome(
             engine_id=engine.engine_id,
@@ -149,6 +142,15 @@ def install(
             detail="dry run: nothing was installed",
             plan=plan,
             dry_run=True,
+        )
+
+    if not confirmed:
+        return InstallOutcome(
+            engine_id=engine.engine_id,
+            status=detection.status,
+            detail="not installed: consent was not given",
+            plan=plan,
+            cancelled=True,
         )
 
     runner = runner or _default_runner

@@ -583,9 +583,27 @@ def setup_cmd(
         bool,
         typer.Option("--dry-run", help="Show the plan; change nothing."),
     ] = False,
+    from_url: Annotated[
+        str | None,
+        typer.Option(
+            "--from-url",
+            help="Official HTTPS release URL, for an engine shipped as a binary.",
+        ),
+    ] = None,
+    checksum: Annotated[
+        str | None,
+        typer.Option(
+            "--checksum",
+            help="Published SHA-256/SHA-512 digest for --from-url. Required with it.",
+        ),
+    ] = None,
+    target: Annotated[
+        str | None,
+        typer.Option("--target", help="Directory inside the archive that holds the binary."),
+    ] = None,
     data_dir: DataDirOpt = None,
 ) -> None:
-    """Detect engines, and install one through pip when it is asked for.
+    """Detect engines, and install one when it is asked for.
 
     Detection comes first: an engine that is already usable is never reinstalled.
     Without ``--yes`` nothing is installed — the command shows the exact argv, the
@@ -605,8 +623,15 @@ def setup_cmd(
             resolved,
             yes=yes,
             dry_run=dry_run,
+            from_url=from_url,
+            checksum=checksum,
+            target=target,
         )
         return
+
+    if from_url is not None or checksum is not None:
+        console.print("--from-url and --checksum apply to one engine: name it.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
 
     if all_engines:
         _setup_all(resolved, yes=yes, dry_run=dry_run)
@@ -636,7 +661,16 @@ def setup_cmd(
     raise typer.Exit(ExitCode.OK)
 
 
-def _setup_one_engine(engine_id: str, data_dir: Path, *, yes: bool, dry_run: bool) -> None:
+def _setup_one_engine(
+    engine_id: str,
+    data_dir: Path,
+    *,
+    yes: bool,
+    dry_run: bool,
+    from_url: str | None = None,
+    checksum: str | None = None,
+    target: str | None = None,
+) -> None:
     """Install one engine, or explain why it cannot be installed here."""
     from securion.engines import install as install_service
 
@@ -646,6 +680,29 @@ def _setup_one_engine(engine_id: str, data_dir: Path, *, yes: bool, dry_run: boo
             f"Unknown engine {engine_id!r}. Known: {', '.join(sorted(engines.ENGINES_BY_ID))}."
         )
         raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    binary_flags = (from_url, checksum)
+    if any(binary_flags):
+        _setup_binary_engine(
+            definition,
+            data_dir,
+            yes=yes,
+            dry_run=dry_run,
+            from_url=from_url,
+            checksum=checksum,
+            target=target,
+        )
+        return
+
+    if definition.install_method is not engines.InstallMethod.PIP:
+        console.print(
+            f"{definition.display_name} ships as a release binary or a service, so pip "
+            f"cannot install it. Supply the official artifact:\n"
+            f"  securion setup {definition.engine_id} --from-url <official https URL> "
+            f"--checksum <published digest>"
+        )
+        console.print(f"Official source: {definition.official_source}", style="dim")
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
 
     detection = engines.detect(
         definition, registered_path=SetupRegistry(data_dir).path_for(definition.engine_id)
@@ -790,6 +847,107 @@ def update_cmd(
             console.print("Nothing was updated. Re-run with --yes to proceed.", style="dim")
         raise typer.Exit(ExitCode.OK)
     raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
+
+
+def _setup_binary_engine(
+    definition: engines.EngineDefinition,
+    data_dir: Path,
+    *,
+    yes: bool,
+    dry_run: bool,
+    from_url: str | None,
+    checksum: str | None,
+    target: str | None,
+) -> None:
+    """Install a release-binary engine from an official URL the user supplied.
+
+    Neither the URL nor the digest has a default: V2.1 §5 forbids guessing a release
+    asset, and an unverified binary is not installed. Both must be present, the URL must
+    be HTTPS, and the digest must be well formed, or nothing happens.
+    """
+    from securion.engines import binary as binary_service
+    from securion.engines.download import Checksum, DownloadError, require_https
+
+    if definition.install_method is engines.InstallMethod.PIP:
+        console.print(
+            f"{definition.display_name} installs through pip. Drop --from-url and use "
+            f"`securion setup {definition.engine_id}`."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if from_url is None:
+        console.print(
+            f"--checksum was given without --from-url. Supply the official release URL "
+            f"as well: {definition.official_source}"
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if checksum is None:
+        console.print(
+            "A published checksum is required with --from-url. Passing one from the "
+            "official release page is what makes the download verifiable; without it "
+            "nothing is installed."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    try:
+        require_https(from_url)
+        digest = Checksum(
+            "sha512" if len(checksum.strip()) == 128 else "sha256",
+            checksum,
+            "supplied on the command line",
+        )
+    except (DownloadError, ValueError) as exc:
+        console.print(f"{exc}")
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+
+    detection = engines.detect(
+        definition, registered_path=SetupRegistry(data_dir).path_for(definition.engine_id)
+    )
+    install_root = data_dir / "engines"
+
+    outcome = binary_service.install_binary(
+        definition,
+        binary_service.BinaryRequest(
+            engine_id=definition.engine_id,
+            asset_url=from_url,
+            checksum=digest,
+            binary_subdir=target,
+        ),
+        install_root=install_root,
+        detection=detection,
+        confirmed=yes,
+        dry_run=dry_run,
+        verify=lambda: engines.detect(definition),
+    )
+
+    if outcome.reused:
+        console.print(f"{definition.display_name} is already available: {outcome.detail}")
+        raise typer.Exit(ExitCode.OK)
+    if outcome.dry_run:
+        console.print(outcome.detail)
+        console.print("Dry run: nothing was downloaded.", style="dim")
+        raise typer.Exit(ExitCode.OK)
+    if outcome.succeeded:
+        registry = SetupRegistry(data_dir)
+        registry.record(
+            definition.engine_id,
+            path=str(outcome.installed_path),
+            method=definition.install_method.value,
+            source=from_url,
+            verified=True,
+            scope="user-local",
+        )
+        console.print(f"{definition.display_name}: {outcome.detail}")
+        console.print(
+            f"Add {outcome.installed_path.parent} to PATH, or run `securion engines list` "
+            f"to confirm detection.",
+            style="dim",
+        )
+        raise typer.Exit(ExitCode.OK)
+
+    console.print(f"{definition.display_name}: {outcome.detail}")
+    raise typer.Exit(ExitCode.ENGINE_ERROR)
 
 
 # -- assessment commands (not implemented in Phase 1) -----------------------
