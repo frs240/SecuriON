@@ -19,12 +19,13 @@ from rich.text import Text
 from securion.models import DISCLAIMER, Evidence, Finding, Scan, ToolRun
 from securion.reporting.html import render_html
 from securion.reporting.json import build_report, render_json
+from securion.reporting.pdf import render_pdf
 from securion.reporting.sarif import render_sarif
 from securion.storage.database import Database
 from securion.storage.repository import ScanRepository
 from securion.terminal import severity_style, status_text, table_box
 
-EXPORT_FORMATS = ("html", "json", "sarif")
+EXPORT_FORMATS = ("html", "json", "sarif", "pdf")
 
 
 @dataclass(frozen=True)
@@ -37,8 +38,12 @@ class ScanResult:
     tool_runs: list[ToolRun]
     report_dir: Path
 
-    def export(self, format: str) -> tuple[str, str]:
-        """Return ``(filename, content)`` for the requested format."""
+    def export(self, format: str) -> tuple[str, str | bytes]:
+        """Return ``(filename, content)`` for the requested format.
+
+        Text formats return ``str``; PDF returns ``bytes``, because it is a binary
+        container and decoding it through UTF-8 would corrupt it.
+        """
         if format == "json":
             return "report.json", render_json(
                 self.scan, self.findings, self.evidence, self.tool_runs
@@ -49,6 +54,8 @@ class ScanResult:
             )
         if format == "sarif":
             return "report.sarif", render_sarif(self.scan, self.findings, self.evidence)
+        if format == "pdf":
+            return "report.pdf", render_pdf(self.scan, self.findings, self.evidence, self.tool_runs)
         raise ValueError(
             f"unsupported format {format!r}; choose one of: {', '.join(EXPORT_FORMATS)}"
         )
@@ -101,7 +108,10 @@ def export(result: ScanResult, format: str, out: Path | None = None) -> Path:
     directory = (out or result.report_dir).expanduser().resolve()
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / filename
-    path.write_text(content, encoding="utf-8")
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8")
     return path
 
 

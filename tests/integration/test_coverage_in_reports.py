@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from securion.main import app
@@ -221,3 +222,107 @@ class TestCorrelationInReports:
         assert group["engines"] == ["semgrep", "zap"]
         assert group["severity"] == "unknown"  # both findings default to unknown
         assert set(group["rule_ids"]) == {"sec.a", "zap.1"}
+
+
+class TestPdfExport:
+    def test_exporting_pdf_writes_a_pdf(self, tmp_path: Path) -> None:
+        from securion.reporting.pdf import pdf_available
+
+        if not pdf_available():
+            pytest.skip("the pdf extra is not installed")
+        bounded_scan(tmp_path)
+        listed = json.loads(
+            runner.invoke(
+                app,
+                ["scan", "list", "--data-dir", str(tmp_path / "data"), "--format", "json"],
+            ).stdout
+        )
+        export = runner.invoke(
+            app,
+            [
+                "report",
+                "export",
+                listed[0]["scan_id"],
+                "--format",
+                "pdf",
+                "--out",
+                str(tmp_path / "out"),
+                "--data-dir",
+                str(tmp_path / "data"),
+            ],
+        )
+
+        assert export.exit_code in {0, 1}, export.stdout
+        written = tmp_path / "out" / "report.pdf"
+        assert written.read_bytes().startswith(b"%PDF-")
+
+    def test_pdf_export_never_reruns_the_scan(self, tmp_path: Path) -> None:
+        from securion.reporting.pdf import pdf_available
+
+        if not pdf_available():
+            pytest.skip("the pdf extra is not installed")
+        bounded_scan(tmp_path)
+        listed = json.loads(
+            runner.invoke(
+                app,
+                ["scan", "list", "--data-dir", str(tmp_path / "data"), "--format", "json"],
+            ).stdout
+        )
+        before = len(listed)
+
+        runner.invoke(
+            app,
+            [
+                "report",
+                "export",
+                listed[0]["scan_id"],
+                "--format",
+                "pdf",
+                "--out",
+                str(tmp_path / "out"),
+                "--data-dir",
+                str(tmp_path / "data"),
+            ],
+        )
+
+        after = json.loads(
+            runner.invoke(
+                app,
+                ["scan", "list", "--data-dir", str(tmp_path / "data"), "--format", "json"],
+            ).stdout
+        )
+        assert len(after) == before
+
+    def test_pdf_without_the_extra_exits_three_with_instructions(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """A missing optional dependency is exit 3 and a one-line fix, not a traceback."""
+        import securion.reporting.pdf as pdf_module
+
+        bounded_scan(tmp_path)
+        listed = json.loads(
+            runner.invoke(
+                app,
+                ["scan", "list", "--data-dir", str(tmp_path / "data"), "--format", "json"],
+            ).stdout
+        )
+        monkeypatch.setattr(pdf_module, "_load_fpdf", lambda: None)
+
+        export = runner.invoke(
+            app,
+            [
+                "report",
+                "export",
+                listed[0]["scan_id"],
+                "--format",
+                "pdf",
+                "--out",
+                str(tmp_path / "out"),
+                "--data-dir",
+                str(tmp_path / "data"),
+            ],
+        )
+
+        assert export.exit_code == 3, export.stdout
+        assert "pdf" in export.stdout.lower()
+        assert "pip install" in export.stdout.lower()

@@ -23,6 +23,7 @@ from securion.engines.registry import SetupRegistry
 from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
 from securion.models import ToolRunStatus
+from securion.reporting.pdf import PdfUnavailable
 from securion.services import code_scan as code_scan_service
 from securion.services import demo, doctor, reports
 from securion.services import mobile_scan as mobile_scan_service
@@ -315,7 +316,7 @@ def report_show(
 @report_app.command("export")
 def report_export(
     scan_id: Annotated[str, typer.Argument(help="Scan identifier.")],
-    format: Annotated[str, typer.Option("--format", help="html, json or sarif.")] = "html",
+    format: Annotated[str, typer.Option("--format", help="html, json, sarif or pdf.")] = "html",
     out: Annotated[Path | None, typer.Option("--out", help="Destination directory.")] = None,
     data_dir: DataDirOpt = None,
 ) -> None:
@@ -327,6 +328,11 @@ def report_export(
 
     try:
         written = reports.export(result, format, out)
+    except PdfUnavailable as exc:
+        # An optional extra, not a broken build: say how to enable it. The install hint
+        # contains `[pdf]`, which Rich would read as markup and drop, so it is escaped.
+        console.print(str(exc).replace("[", r"\["))
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY) from None
     except ValueError as exc:
         console.print(str(exc))
         raise typer.Exit(ExitCode.INVALID_INPUT) from None

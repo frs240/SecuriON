@@ -35,6 +35,10 @@ dependencies = [
 
 [project.optional-dependencies]
 interactive = ["questionary>=2"]
+# PDF export. Optional because it brings a font stack: a user who wants only HTML and
+# JSON should not carry Pillow and fonttools. Absent, `--format pdf` exits 3 with the
+# install line rather than failing at import.
+pdf = ["fpdf2>=2.7"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
