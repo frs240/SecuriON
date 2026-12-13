@@ -23,11 +23,18 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Secret sweep over packaged text entries, reusing the Phase 2 scanner through a new
   public `scan_text`, with the same guarantee that the matched value is never recorded.
 - `securion mobile scan --apk FILE [--checks manifest,secrets] [--format]`.
+- MobSF adapter: REST client to a local MobSF server (`--mobsf`, `--mobsf-url`).
+  Optional and off by default. The APK is only sent to loopback unless
+  `--allow-remote-mobsf` is given, because an APK is the application's own code. An
+  unreachable server is a recorded `NOT RUN` with the reason; findings from the
+  built-in analysis are preserved and the scan is reported `partial`.
+- Android source analysis: `securion mobile source --path DIR` runs a Java/Kotlin
+  rule pack (`rules/android/security.yaml`) through Semgrep, reporting the file, line
+  and column for each finding.
 - Ground truth: the APK fixture is built by `aapt2` (an independent implementation of
   the same format) and tests assert the parser agrees with `aapt2 dump` on package
   name, SDK levels, permissions, component counts and source line numbers.
 - `scripts/build_android_fixtures.py` regenerates the fixture from an Android SDK.
-- 697 tests as of Phase 4.
 
 ### Fixed
 
@@ -43,9 +50,10 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Notes
 
-- MobSF is not integrated and `mobile source` still reports NOT IMPLEMENTED: the
-  Semgrep rule pack is Python-only, so Android source analysis needs Java/Kotlin
-  rules first. See `docs/PHASE4_NOTES.md` section 6.
+- MobSF requires a separate running server; SecuriON never installs or launches it.
+  `doctor` reports whether one is reachable. `mobile runtime` remains `NOT IMPLEMENTED`
+  because no emulator image was available to exercise it against.
+- See `docs/PHASE4_NOTES.md` for the limitations that remain.
 
 ### Added — Phase 3: passive web assessment
 

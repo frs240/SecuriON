@@ -7,14 +7,14 @@ web applications, APIs, Android applications, and their source code: external sc
 SecuriON-owned checks, with consistent scope management, a normalized finding model, evidence
 handling, validation state, and HTML/JSON reporting.
 
-> **Status: Phase 4 — Android APK static analysis.**
+> **Status: Phase 4 — Android assessment.**
 >
 > **Implemented:** source-code assessment (Semgrep 1.189.0, built-in secret scanner,
 > pip-audit 2.10.1), passive web assessment with scope enforcement and TLS
-> inspection, and Android APK static analysis (built-in binary-manifest parser).
-> **Not implemented:** OWASP ZAP, active/bounded web tests, MobSF, Android source
-> rules, runtime testing (Phase 5). Those commands still exit `3` with
-> `NOT IMPLEMENTED`; nothing is simulated.
+> inspection, Android APK static analysis (built-in binary-manifest parser), Android
+> Java/Kotlin source analysis, and an optional MobSF adapter.
+> **Not implemented:** OWASP ZAP, active/bounded web tests, Android runtime testing
+> (Phase 5). Those commands still exit `3` with `NOT IMPLEMENTED`; nothing is simulated.
 
 ## Install
 
@@ -35,6 +35,9 @@ Optional engines (detected by `securion doctor`; never downloaded for you):
 ```bash
 python -m pip install semgrep pip-audit
 ```
+
+MobSF is optional too, and is a **server**, not a package SecuriON installs: run it
+separately and pass `--mobsf` to `mobile scan`.
 
 ## Quickstart
 
@@ -57,6 +60,7 @@ securion                       # interactive menu (TTY only)
 | **`securion code scan --path DIR`** | **Assess source code (Phase 2)** |
 | **`securion web scan --url URL --scope FILE`** | **Assess a running web app (Phase 3)** |
 | **`securion mobile scan --apk FILE`** | **Analyze an Android APK (Phase 4)** |
+| **`securion mobile source --path DIR`** | **Analyze Android Java/Kotlin source (Phase 4)** |
 | `securion scan list` | List persisted scans |
 | `securion report show SCAN_ID` | Terminal summary from stored results |
 | `securion report export SCAN_ID --format html\|json` | Export from stored results |
@@ -156,6 +160,12 @@ a pass. A scan in which nothing ran exits `4`, not `0`.
 securion mobile scan --apk ./app-debug.apk
 securion mobile scan --apk ./app.apk --checks manifest
 securion mobile scan --apk ./app.apk --format json
+
+# also run a local MobSF server (off by default; needs MOBSF_API_KEY)
+securion mobile scan --apk ./app.apk --mobsf --mobsf-url http://127.0.0.1:8000
+
+# Android source, Java/Kotlin
+securion mobile source --path ./android-project
 ```
 
 | Option | Effect |
@@ -163,6 +173,9 @@ securion mobile scan --apk ./app.apk --format json
 | `--apk FILE` | APK to analyze (required). An `.aab` must be converted with bundletool first |
 | `--profile` | `static` only |
 | `--checks` | `manifest`, `secrets` |
+| `--mobsf` | Also run MobSF. Requires a running server |
+| `--mobsf-url URL` | MobSF base URL (default `http://127.0.0.1:8000`) |
+| `--allow-remote-mobsf` | Consent to send the APK to a MobSF instance that is not on loopback |
 | `--format` | `table` (default) or `json` |
 
 Reads the APK's **compiled binary manifest** directly — no Java, no server, no
@@ -181,9 +194,26 @@ decompiler, and nothing from the archive is ever executed. It reports:
 Every finding points at `AndroidManifest.xml` with the line number taken from the
 compiled manifest. An exported launcher activity is not reported: every app has one.
 
+### MobSF (optional)
+
+MobSF is a separate **server**, not a package SecuriON installs. `--mobsf` uploads the
+APK to it and normalizes its JSON report into the same finding model. The upload goes
+to loopback only; sending an APK to another host requires `--allow-remote-mobsf`,
+because an APK is the application's own code. If MobSF is not running, the adapter is
+recorded as `NOT RUN` with the reason and the scan is reported `partial` — the
+built-in findings are never lost.
+
+### Android source
+
+`mobile source` runs a Java/Kotlin rule pack (`rules/android/security.yaml`) through
+Semgrep over a source tree and reports file, line and column for each finding. The
+manifest is not analyzed here: the APK command already does that from the compiled
+manifest, and two engines reporting one issue would double-count it.
+
 **Scope of these results.** APK static analysis says nothing about the application's
 backend, its runtime behaviour, or any server-side issue. That limitation is written
-into every report.
+into every report. `mobile runtime` is `NOT IMPLEMENTED`: device-assisted testing
+needs an emulator or authorized device, which is Phase 5.
 
 ## Interactive menu
 

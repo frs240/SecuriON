@@ -351,3 +351,60 @@ class TestAvailabilityIsCached:
         adapter = SemgrepAdapter(runner=SafeRunner(cwd=tmp_path), executable="no-such-engine-xyz")
         assert adapter.check_availability().is_available is False
         assert adapter.check_availability().is_available is False
+
+
+class TestUntrackedFilesAreScanned:
+    """Regression: Semgrep in a git repository scans only *tracked* files, even with
+    --no-git-ignore. A scan of a working tree containing new files would silently
+    report nothing for them.
+
+    SecuriON passes an explicit file list instead, so what the operator pointed at is
+    what gets scanned, and the traversal limits SecuriON already applies are the ones
+    that decide what is in scope.
+    """
+
+    def test_file_list_is_passed_explicitly(self, vulnerable_run: dict) -> None:
+        command = vulnerable_run["result"].command
+        # No bare "." target: the files are named.
+        assert command[-1] != "."
+        assert any(str(c).endswith(".py") for c in command), command
+
+    def test_untracked_files_inside_a_git_repo_are_still_scanned(self, tmp_path: Path) -> None:
+        import subprocess
+
+        from securion.adapters.semgrep import SemgrepAdapter
+
+        adapter = SemgrepAdapter()
+        if not adapter.check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=False, capture_output=True)
+        # Deliberately never committed: `git status` shows it as untracked.
+        (repo / "app.py").write_text(VULNERABLE.read_text(encoding="utf-8"), encoding="utf-8")
+
+        result = adapter.execute({"path": repo, "rules": RULE_PACK})
+        assert result.status is ToolRunStatus.SUCCESS, result.message
+        assert result.findings, (
+            "an untracked file inside a git repository produced no findings; the "
+            "engine is filtering by git tracking"
+        )
+
+    def test_ignored_directories_are_not_scanned(self, tmp_path: Path) -> None:
+        """SecuriON's own traversal decides scope, so vendored code stays out."""
+        from securion.adapters.semgrep import SemgrepAdapter
+
+        adapter = SemgrepAdapter()
+        if not adapter.check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        (tmp_path / "node_modules").mkdir()
+        (tmp_path / "node_modules" / "vendored.py").write_text(
+            VULNERABLE.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+
+        result = adapter.execute({"path": tmp_path, "rules": RULE_PACK})
+        files = {f.code_location.file_path for f in result.findings if f.code_location}
+        assert not any("node_modules" in f for f in files), files

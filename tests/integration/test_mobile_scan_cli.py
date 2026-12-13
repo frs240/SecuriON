@@ -70,11 +70,10 @@ class TestCommandSurface:
         result = run(["mobile", "scan", "--apk", str(not_an_apk), "--data-dir", str(tmp_path)])
         assert result.exit_code == 2
 
-    def test_source_mode_still_reports_not_implemented(self, tmp_path: Path) -> None:
-        """`mobile source` needs the Android SAST rules, which are Phase 4 work."""
+    def test_source_mode_no_longer_reports_not_implemented(self, tmp_path: Path) -> None:
+        """Phase 4 added the Java/Kotlin rule pack, so `mobile source` is real."""
         result = run(["mobile", "source", "--path", str(tmp_path), "--data-dir", str(tmp_path)])
-        assert result.exit_code == 3
-        assert "not implemented" in result.stdout.lower()
+        assert "not implemented" not in result.stdout.lower()
 
     def test_runtime_mode_still_reports_not_implemented(self, tmp_path: Path) -> None:
         result = run(
@@ -320,3 +319,346 @@ class TestGroundTruthAgainstAapt2:
         )
         package = payload["scan"]["environment"]["package"]
         assert f"name='{package}'" in completed.stdout
+
+
+JAVA_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "android" / "source-java"
+
+
+class TestMobileSourceCommand:
+    """`mobile source` runs the Java/Kotlin rules over an Android tree."""
+
+    def test_help_documents_the_command(self) -> None:
+        result = run(["mobile", "source", "--help"])
+        assert result.exit_code == 0
+        assert "--path" in result.stdout
+
+    def test_missing_path_exits_two(self, tmp_path: Path) -> None:
+        result = run(
+            ["mobile", "source", "--path", str(tmp_path / "absent"), "--data-dir", str(tmp_path)]
+        )
+        assert result.exit_code == 2
+
+    def test_non_static_profile_is_refused(self, tmp_path: Path) -> None:
+        result = run(
+            [
+                "mobile",
+                "source",
+                "--path",
+                str(tmp_path),
+                "--profile",
+                "runtime",
+                "--data-dir",
+                str(tmp_path),
+            ]
+        )
+        assert result.exit_code == 2
+        assert "static" in result.stdout.lower()
+
+    def test_absent_engine_is_not_run_not_a_pass(self, tmp_path: Path) -> None:
+        """A machine without Semgrep must produce NOT RUN, never a clean result."""
+        from securion.adapters import android_source as module
+
+        original = module.AndroidSourceAdapter.check_availability
+
+        def unavailable(self):
+            from securion.adapters.base import Availability
+
+            return Availability.unavailable("semgrep is not installed")
+
+        module.AndroidSourceAdapter.check_availability = unavailable
+        try:
+            (tmp_path / "build.gradle").write_text("android { }", encoding="utf-8")
+            (tmp_path / "App.java").write_text("class App {}", encoding="utf-8")
+            result = run(
+                [
+                    "mobile",
+                    "source",
+                    "--path",
+                    str(tmp_path),
+                    "--data-dir",
+                    str(tmp_path),
+                    "--format",
+                    "json",
+                ]
+            )
+        finally:
+            module.AndroidSourceAdapter.check_availability = original
+
+        payload = json.loads(result.stdout)
+        runs = {r["adapter_id"]: r for r in payload["tool_runs"]}
+        source_run = next(r for k, r in runs.items() if "source" in k)
+        assert source_run["status"] == "not_run"
+        assert any("source" in limit.lower() for limit in payload["scan"]["limitations"])
+
+    def test_scans_a_java_source_tree(self, tmp_path: Path) -> None:
+        import shutil
+
+        from securion.adapters.android_source import AndroidSourceAdapter
+
+        if not AndroidSourceAdapter().check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        project = tmp_path / "project"
+        shutil.copytree(JAVA_FIXTURES / "vulnerable", project)
+        (project / "build.gradle").write_text("android { }", encoding="utf-8")
+
+        result = run(
+            [
+                "mobile",
+                "source",
+                "--path",
+                str(project),
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        rules = {f["source_rule_id"] for f in payload["findings"]}
+        assert any(r and r.startswith("securion.android.") for r in rules), rules
+        assert result.exit_code == 1
+
+    def test_findings_carry_source_locations(self, tmp_path: Path) -> None:
+        import shutil
+
+        from securion.adapters.android_source import AndroidSourceAdapter
+
+        if not AndroidSourceAdapter().check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        project = tmp_path / "project"
+        shutil.copytree(JAVA_FIXTURES / "vulnerable", project)
+        result = run(
+            [
+                "mobile",
+                "source",
+                "--path",
+                str(project),
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        assert payload["findings"]
+        for finding in payload["findings"]:
+            location = finding["code_location"]
+            assert location is not None, finding["title"]
+            assert location["start_line"], finding["title"]
+            assert location["file_path"].endswith((".java", ".kt"))
+
+    def test_fixed_tree_yields_no_findings(self, tmp_path: Path) -> None:
+        import shutil
+
+        from securion.adapters.android_source import AndroidSourceAdapter
+
+        if not AndroidSourceAdapter().check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        project = tmp_path / "project"
+        shutil.copytree(JAVA_FIXTURES / "fixed", project)
+        result = run(
+            [
+                "mobile",
+                "source",
+                "--path",
+                str(project),
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        assert payload["findings"] == []
+        assert result.exit_code == 0
+
+    def test_reports_are_written(self, tmp_path: Path) -> None:
+        import shutil
+
+        from securion.adapters.android_source import AndroidSourceAdapter
+
+        if not AndroidSourceAdapter().check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        project = tmp_path / "project"
+        shutil.copytree(JAVA_FIXTURES / "vulnerable", project)
+        payload = json.loads(
+            run(
+                [
+                    "mobile",
+                    "source",
+                    "--path",
+                    str(project),
+                    "--data-dir",
+                    str(tmp_path),
+                    "--format",
+                    "json",
+                ]
+            ).stdout
+        )
+        scan_id = payload["scan"]["scan_id"]
+        report_dir = tmp_path / "reports" / scan_id
+        assert (report_dir / "index.html").exists()
+        assert (report_dir / "report.json").exists()
+        assert payload["scan"]["target_type"] == "android_source"
+
+
+class TestMobsfIntegration:
+    """`--mobsf` reaches a MobSF server; without one it is a recorded NOT RUN.
+
+    MobSF is an optional engine. The contract is the same as every other adapter:
+    unreachable means NOT RUN with a reason, never a silent success and never a
+    reason to lose the findings the built-in analysis already produced.
+    """
+
+    def test_mobsf_is_off_by_default(self, tmp_path: Path) -> None:
+        """No --mobsf means no upload and no mobsf tool run at all."""
+        payload = json.loads(scan(tmp_path).stdout)
+        assert not any(r["adapter_id"] == "mobsf" for r in payload["tool_runs"])
+
+    def test_unreachable_mobsf_is_recorded_as_not_run(self, tmp_path: Path) -> None:
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--mobsf",
+                "--mobsf-url",
+                "http://127.0.0.1:1",
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        mobsf_runs = [r for r in payload["tool_runs"] if r["adapter_id"] == "mobsf"]
+        assert mobsf_runs, payload["tool_runs"]
+        assert mobsf_runs[0]["status"] in {"not_run", "error"}
+
+    def test_mobsf_failure_does_not_hide_the_manifest_findings(self, tmp_path: Path) -> None:
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--mobsf",
+                "--mobsf-url",
+                "http://127.0.0.1:1",
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        rules = {f["source_rule_id"] for f in payload["findings"]}
+        assert "android.debuggable" in rules
+        assert result.exit_code == 1
+
+    def test_mobsf_failure_is_reported_in_the_limitations(self, tmp_path: Path) -> None:
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--mobsf",
+                "--mobsf-url",
+                "http://127.0.0.1:1",
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        assert any("mobsf" in limit.lower() for limit in payload["scan"]["limitations"])
+
+    def test_remote_mobsf_requires_explicit_consent(self, tmp_path: Path) -> None:
+        """An APK is the application's own code: it does not leave the machine unasked."""
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--mobsf",
+                "--mobsf-url",
+                "https://mobsf.example.test",
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        mobsf_runs = [r for r in payload["tool_runs"] if r["adapter_id"] == "mobsf"]
+        assert mobsf_runs
+        assert mobsf_runs[0]["status"] == "not_run"
+        assert "loopback" in (mobsf_runs[0]["error_summary"] or "").lower()
+
+    def test_remote_consent_flag_is_accepted(self, tmp_path: Path) -> None:
+        """The flag is about consent, so with it the adapter proceeds to connect."""
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--mobsf",
+                "--mobsf-url",
+                "https://mobsf.example.test",
+                "--allow-remote-mobsf",
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        assert result.exit_code in {0, 1}
+        payload = json.loads(result.stdout)
+        mobsf_runs = [r for r in payload["tool_runs"] if r["adapter_id"] == "mobsf"]
+        assert mobsf_runs
+        # It tried to reach the host, so the refusal is no longer "not loopback".
+        assert "loopback" not in (mobsf_runs[0]["error_summary"] or "").lower()
+
+    def test_allow_remote_without_mobsf_is_rejected(self, tmp_path: Path) -> None:
+        """A flag that does nothing is a mistake worth naming, not ignoring."""
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--allow-remote-mobsf",
+                "--data-dir",
+                str(tmp_path),
+            ]
+        )
+        assert result.exit_code == 2
+        assert "mobsf" in result.stdout.lower()
+
+    def test_scan_status_is_partial_when_one_engine_did_not_run(self, tmp_path: Path) -> None:
+        result = run(
+            [
+                "mobile",
+                "scan",
+                "--apk",
+                str(APK),
+                "--mobsf",
+                "--mobsf-url",
+                "http://127.0.0.1:1",
+                "--data-dir",
+                str(tmp_path),
+                "--format",
+                "json",
+            ]
+        )
+        payload = json.loads(result.stdout)
+        assert payload["scan"]["status"] == "partial"

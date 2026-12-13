@@ -118,11 +118,11 @@ def _adapter_status(
     )
 
 
-#: Engines SecuriON does not integrate yet. Implemented adapters are enumerated
-#: from the registry instead, so this list can never drift from reality.
+#: Engines that are not adapters yet. Shipped adapters are enumerated from the
+#: registry instead, so this list can never drift from reality — MobSF was removed
+#: from it when its adapter landed.
 PLANNED_ADAPTERS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("zap", "OWASP ZAP", "Phase 3", ("zap.sh", "zap.bat", "zap.exe")),
-    ("mobsf", "MobSF", "Phase 4", ("mobsf", "mobsf.exe")),
     ("adb", "Android Debug Bridge", "Phase 5", ("adb", "adb.exe")),
     ("jadx", "JADX", "Phase 4", ("jadx", "jadx.bat")),
     ("java", "Java runtime", "Phase 3/4", ("java", "java.exe")),

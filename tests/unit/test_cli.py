@@ -68,7 +68,6 @@ class TestDoctor:
         result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path)])
         lowered = result.stdout.lower()
         assert "zap" in lowered
-        assert "mobsf" in lowered
         assert "not" in lowered
 
     def test_doctor_reports_database_health(self, tmp_path: Path) -> None:
@@ -220,7 +219,6 @@ class TestNotImplementedCommands:
         "args",
         [
             ["api", "scan", "--base-url", "http://127.0.0.1:8000"],
-            ["mobile", "source", "--path", "."],
             ["mobile", "runtime", "--package", "com.example.app"],
         ],
     )
@@ -230,6 +228,15 @@ class TestNotImplementedCommands:
         result = runner.invoke(app, [*args, "--data-dir", str(tmp_path)])
         assert result.exit_code == 3
         assert "not implemented" in result.stdout.lower()
+
+    def test_mobile_source_left_the_not_implemented_set_in_phase_four(self, tmp_path: Path) -> None:
+        """`mobile source` now runs the Java/Kotlin rules. Pointed at an empty
+        directory it must not hang: it reports NOT RUN because no scannable source
+        files were found, which is a different outcome from NOT IMPLEMENTED."""
+        result = runner.invoke(
+            app, ["mobile", "source", "--path", str(tmp_path), "--data-dir", str(tmp_path)]
+        )
+        assert "not implemented" not in result.stdout.lower()
 
     def test_mobile_scan_left_the_not_implemented_set_in_phase_four(self, tmp_path: Path) -> None:
         """Documented here so the earlier contract stays traceable: the command now
@@ -363,11 +370,28 @@ class TestDoctorReflectsTheRealAdapters:
         result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
         payload = _json.loads(result.stdout)
         by_id = {a["adapter_id"]: a for a in payload["adapters"]}
-        for adapter_id in ("semgrep", "securion-secrets", "pip-audit"):
+        for adapter_id in (
+            "semgrep",
+            "securion-secrets",
+            "pip-audit",
+            "securion-android-manifest",
+            "securion-android-source",
+            "mobsf",
+        ):
             assert by_id[adapter_id]["implemented"] is True, adapter_id
-        # ZAP and MobSF are still ahead of us and must not claim otherwise.
-        for adapter_id in ("zap", "mobsf"):
-            assert by_id[adapter_id]["implemented"] is False, adapter_id
+        # ZAP is still ahead of us and must not claim otherwise.
+        assert by_id["zap"]["implemented"] is False
+
+    def test_mobsf_availability_reports_a_reason_when_no_server_runs(self, tmp_path: Path) -> None:
+        """MobSF needs a server; when one is not running, doctor says why."""
+        import json as _json
+
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
+        payload = _json.loads(result.stdout)
+        mobsf = next(a for a in payload["adapters"] if a["adapter_id"] == "mobsf")
+        if not mobsf["available"]:
+            assert mobsf["detail"], "an unavailable engine must carry a reason"
+            assert mobsf["requires_network"] is True
 
     def test_semgrep_is_reported_available_when_installed(self, tmp_path: Path) -> None:
         import json as _json

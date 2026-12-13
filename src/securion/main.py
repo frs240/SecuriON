@@ -561,12 +561,34 @@ def mobile_scan(
         str | None,
         typer.Option("--checks", help="Comma-separated: manifest, secrets."),
     ] = None,
+    mobsf: Annotated[
+        bool,
+        typer.Option(
+            "--mobsf",
+            help="Also run MobSF. Requires a local MobSF server; the APK is uploaded to it.",
+        ),
+    ] = False,
+    mobsf_url: Annotated[
+        str | None,
+        typer.Option("--mobsf-url", help="MobSF base URL. Default http://127.0.0.1:8000."),
+    ] = None,
+    allow_remote_mobsf: Annotated[
+        bool,
+        typer.Option(
+            "--allow-remote-mobsf",
+            help=(
+                "Consent to sending the APK to a MobSF instance that is not on loopback. "
+                "An APK is the application's own code; only do this deliberately."
+            ),
+        ),
+    ] = False,
     data_dir: DataDirOpt = None,
     format: FormatOpt = "table",
 ) -> None:
     """Static analysis of an Android APK: manifest configuration and packaged secrets.
 
-    The APK is read locally. Nothing is uploaded, decompiled or executed.
+    The APK is read locally. `--mobsf` optionally uploads it to a MobSF server, which
+    must be on this machine unless `--allow-remote-mobsf` is also given.
     """
     if profile != "static":
         console.print(
@@ -581,6 +603,9 @@ def mobile_scan(
         apk=apk.expanduser().resolve(),
         checks=requested,
         include_secrets=not requested or "secrets" in requested,
+        use_mobsf=mobsf,
+        mobsf_base_url=mobsf_url,
+        allow_remote_mobsf=allow_remote_mobsf,
     )
 
     try:
@@ -608,12 +633,42 @@ def mobile_scan(
 @mobile_app.command("source")
 def mobile_source(
     path: Annotated[Path, typer.Option("--path", help="Android project directory.")],
-    profile: Annotated[str, typer.Option("--profile")] = "static",
+    profile: Annotated[
+        str, typer.Option("--profile", help="Only 'static': source is analyzed offline.")
+    ] = "static",
     data_dir: DataDirOpt = None,
+    format: FormatOpt = "table",
 ) -> None:
-    """Assess Android source code (Phase 4)."""
-    _ = (path, profile, data_dir)
-    _not_implemented("Android source assessment", "Phase 4")
+    """Static analysis of Android Java/Kotlin source.
+
+    Manifest configuration is covered by `mobile scan` on an APK, which reads the
+    compiled manifest. Nothing here is executed or uploaded.
+    """
+    resolved_data_dir = _data_dir(data_dir)
+    options = mobile_scan_service.MobileSourceOptions(
+        path=path.expanduser().resolve(), profile=profile
+    )
+
+    try:
+        result, _report_dir = mobile_scan_service.execute_source(options, resolved_data_dir)
+    except mobile_scan_service.MobileScanError as exc:
+        console.print(str(exc))
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+    except KeyboardInterrupt:
+        console.print("Cancelled.")
+        raise typer.Exit(ExitCode.CANCELLED) from None
+
+    SESSION.json_output = format == "json"
+    stored = reports.load(resolved_data_dir, result.scan.scan_id)
+    if format == "json":
+        if stored is not None:
+            console.print_json(reports.render_json_document(stored))
+    else:
+        _print_banner(format)
+        if stored is not None:
+            reports.render_summary(console, stored)
+
+    raise typer.Exit(_scan_exit_code(result))
 
 
 @mobile_app.command("runtime")

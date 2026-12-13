@@ -287,18 +287,37 @@ Status: **Accepted**.
 
 **Decision.** `securion-android-manifest` parses the compiled binary
 `AndroidManifest.xml` itself and applies SecuriON's own checks. MobSF is a separate
-adapter to be added when it can be run end-to-end.
+adapter (`securion.adapters.mobsf`), reached by `mobile scan --mobsf`, and is off by
+default.
 
-**Context.** MobSF is not installed in this environment, and ADR-022 already
-established that an unverifiable adapter is not shipped. Independently of that, a
-built-in reader has real advantages: no Java, no server, no network, and it works on
-Windows and in CI. Android's binary XML is a published format, and it is parsed
-without executing anything from the archive.
+**Context.** A built-in reader has real advantages: no Java, no server, no network,
+and it works on Windows and in CI. Android's binary XML is a published format, and it
+is parsed without executing anything from the archive. MobSF adds a second, independent
+opinion and coverage this adapter does not have, so it is worth having — but only as an
+optional engine the operator switches on, since it requires a server.
 
-**Consequences.** The manifest surface is covered now and is verified against
-`aapt2` as independent ground truth. Deep APK inspection (DEX string tables, compiled
-resources, native libraries) is *not* covered, and MobSF remains the plan for it. The
-limitation is stated in `docs/PHASE4_NOTES.md` section 6 rather than implied away.
+**Consequences.** The manifest surface is covered with no external dependency and is
+verified against `aapt2` as independent ground truth. MobSF is an opt-in addition: its
+absence is a recorded `NOT RUN`, and the built-in findings survive it. Deep APK
+inspection (DEX string tables, compiled resources, native libraries) still needs
+MobSF, and that is stated in `docs/PHASE4_NOTES.md` rather than implied away.
+
+## ADR-026: An APK is only uploaded to a loopback MobSF unless consented
+
+Status: **Accepted**.
+
+**Decision.** The MobSF adapter sends the APK to a loopback address by default. Sending
+it anywhere else requires `--allow-remote-mobsf`, and a refusal is a recorded `NOT RUN`
+with the host named.
+
+**Context.** An APK is the customer's own code, sometimes decompilable to source. ADR-004
+establishes local-first behaviour and requires explicit opt-in before an artifact leaves
+the machine. A MobSF server on another host is exactly that case, and it is a plausible
+setup in a team, so the tool must support it without making it the default.
+
+**Consequences.** The default path never sends a byte off the machine. The consent flag
+is validated: passing it without `--mobsf` is rejected as a mistake rather than ignored,
+because a safety flag that does nothing is worse than no flag.
 
 ## ADR-024: Findings are read as blocks in the terminal, not in a table
 

@@ -1,0 +1,385 @@
+rules:
+  # Java and Kotlin rules for Android source analysis.
+  #
+  # Every rule here is meant to be reviewable by reading it: the pattern is the
+  # claim, and the metadata states the impact and the fix. A rule that fires on
+  # correct code is worse than a missing rule, so the patterns are narrow.
+  #
+  # Android-specific shapes come first; they are why this pack exists separately
+  # from the Python one. Generic JVM issues follow.
+
+  # Manifest configuration is analysed by SecuriON's own parser
+  # (securion/android/manifest.py), which reads the compiled manifest, resolves the
+  # effective `exported` state and reports the line number. Rules for the same
+  # properties are deliberately absent here: two engines reporting one issue would
+  # double-count it, and this pack cannot see the compiled manifest anyway.
+  #
+  # This pack covers Java and Kotlin source only.
+
+  # -- WebView ----------------------------------------------------------------
+
+  - id: securion.android.webview-javascript-interface
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A JavaScript interface is added to a WebView. Any script running in that WebView
+      can call the exposed object, so a loaded or injected page reaches the
+      application's own code.
+    metadata:
+      category: android_webview
+      sub_category: javascript_interface
+      cwe:
+        - "CWE-749: Exposed Dangerous Method or Function"
+      confidence: HIGH
+      impact: A page loaded in the WebView can invoke native functionality.
+      recommendation: >-
+        Expose only what is required, restrict the URLs the WebView may load, and never
+        load untrusted content into it.
+    patterns:
+      - pattern: $VIEW.addJavascriptInterface(...)
+
+  - id: securion.android.webview-file-access
+    languages: [java, kotlin]
+    severity: WARNING
+    message: >-
+      A WebView is configured to allow file access, or to allow file URLs to reach
+      other origins. Local files become reachable from page content.
+    metadata:
+      category: android_webview
+      sub_category: unsafe_settings
+      cwe:
+        - "CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"
+      confidence: MEDIUM
+      impact: Local files may be readable through the WebView.
+      recommendation: >-
+        Keep file access disabled, and never enable universal access from file URLs.
+    patterns:
+      - pattern-either:
+          - pattern: $SETTINGS.setAllowFileAccess(true)
+          - pattern: $SETTINGS.setAllowFileAccessFromFileURLs(true)
+          - pattern: $SETTINGS.setAllowUniversalAccessFromFileURLs(true)
+
+  # -- Local database ---------------------------------------------------------
+
+  - id: securion.android.sqlite-injection
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A SQL statement is built by concatenating a value instead of binding it. If any
+      part is user-controlled this is injection into the local database.
+    metadata:
+      category: android_sql
+      sub_category: sqlite_injection
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      confidence: HIGH
+      impact: Data in the application's local database may be read or altered.
+      recommendation: >-
+        Bind values through the selectionArgs parameter of query/rawQuery, or use
+        Room's parameter binding.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.rawQuery("..." + $X, ...)
+          - pattern: $DB.rawQuery($X + "...", ...)
+          - pattern: $DB.execSQL("..." + $X, ...)
+          - pattern: $DB.execSQL("..." + $X)
+          - pattern: $DB.execSQL(String.format(..., $X))
+
+  # -- Storage ---------------------------------------------------------------
+
+  - id: securion.android.shared-preferences-secret
+    languages: [java, kotlin]
+    severity: WARNING
+    message: >-
+      A value is written to plain SharedPreferences under a key naming a secret.
+      SharedPreferences are stored unencrypted in the application data directory.
+    metadata:
+      category: android_storage
+      sub_category: insecure_storage
+      cwe:
+        - "CWE-312: Cleartext Storage of Sensitive Information"
+      confidence: MEDIUM
+      impact: The value can be recovered from a rooted device or from a backup.
+      recommendation: >-
+        Use EncryptedSharedPreferences, or keep the secret off the device and hold only
+        a short-lived token.
+    patterns:
+      - pattern-either:
+          - pattern: $PREF.edit().putString($KEY, $VALUE).apply()
+          - pattern: $PREF.edit().putString($KEY, $VALUE).commit()
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: (?i)".*(password|passwd|pwd|token|secret|api_?key|auth|session|otp|pin).*"
+
+  - id: securion.android.external-storage
+    languages: [java, kotlin]
+    severity: WARNING
+    message: >-
+      Data is written to shared external storage. Before scoped storage, any
+      application with storage permission could read or replace those files.
+    metadata:
+      category: android_storage
+      sub_category: external_storage
+      cwe:
+        - "CWE-312: Cleartext Storage of Sensitive Information"
+      confidence: MEDIUM
+      impact: Another application may read or modify the stored data.
+      recommendation: >-
+        Keep private data in internal storage; use external storage only for
+        non-sensitive content.
+    patterns:
+      - pattern-either:
+          - pattern: Environment.getExternalStorageDirectory()
+          - pattern: Environment.getExternalStoragePublicDirectory(...)
+
+  # -- Cryptography ----------------------------------------------------------
+
+  - id: securion.android.weak-crypto
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A broken cryptographic algorithm is used. It cannot provide the integrity or
+      confidentiality the call site assumes.
+    metadata:
+      category: android_crypto
+      sub_category: weak_algorithm
+      cwe:
+        - "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+      confidence: HIGH
+      impact: Protected data can be recovered or altered.
+      recommendation: >-
+        Use AES-GCM for encryption and SHA-256 or better for hashing; use a dedicated
+        password KDF for credentials.
+    patterns:
+      - pattern-either:
+          - pattern: Cipher.getInstance("DES/...")
+          - pattern: Cipher.getInstance("DESede/...")
+          - pattern: Cipher.getInstance("RC4")
+          - pattern: Cipher.getInstance("Blowfish")
+          - pattern: Cipher.getInstance("AES/ECB/...")
+          - pattern: MessageDigest.getInstance("MD5")
+          - pattern: MessageDigest.getInstance("SHA-1")
+          - pattern: MessageDigest.getInstance("SHA1")
+
+  - id: securion.android.hardcoded-key
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A cryptographic key is a byte literal in source. It is recoverable from the
+      compiled application, so it protects nothing.
+    metadata:
+      category: android_crypto
+      sub_category: hardcoded_key
+      cwe:
+        - "CWE-321: Use of Hard-coded Cryptographic Key"
+      confidence: HIGH
+      impact: Anyone holding the application package can recover the key.
+      recommendation: >-
+        Derive keys per installation and keep them in the Android Keystore; never ship
+        a fixed key in the binary.
+    patterns:
+      - pattern-either:
+          - pattern: new IvParameterSpec("...".getBytes(...))
+          - pattern: new SecretKeySpec("...".getBytes(...), ...)
+
+  - id: securion.android.insecure-random-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      The Kotlin `Random` generator is not cryptographically secure: its sequence is
+      derived from a seed that is not unpredictable. Values from it must not be used
+      for tokens, keys or nonces.
+    metadata:
+      category: android_crypto
+      sub_category: weak_random
+      cwe:
+        - "CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator"
+      confidence: MEDIUM
+      impact: Generated values may be predictable.
+      recommendation: >-
+        Use java.security.SecureRandom, or kotlin.random.Random only for non-security
+        purposes such as shuffling a list for display.
+    patterns:
+      - pattern-either:
+          - pattern: Random()
+          - pattern: Random($SEED)
+
+  - id: securion.android.insecure-random
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A non-cryptographic random number generator is used. Values from it are
+      predictable and must not be used for tokens, keys or nonces.
+    metadata:
+      category: android_crypto
+      sub_category: weak_random
+      cwe:
+        - "CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator"
+      confidence: MEDIUM
+      impact: Generated values may be predictable.
+      recommendation: Use java.security.SecureRandom for anything security-relevant.
+    patterns:
+      - pattern-either:
+          - pattern: new Random()
+          - pattern: new Random($SEED)
+          - pattern: Math.random()
+
+  - id: securion.android.tls-validation-disabled
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      Certificate validation is overridden to accept every certificate. The
+      connection can no longer detect an impersonated server.
+    metadata:
+      category: android_network
+      sub_category: tls
+      cwe:
+        - "CWE-295: Improper Certificate Validation"
+      confidence: MEDIUM
+      impact: A man-in-the-middle can read or alter the traffic.
+      recommendation: >-
+        Remove the override and fix the trust configuration instead; pin the
+        certificate only if the threat model calls for it.
+    patterns:
+      - pattern-either:
+          - pattern: class $C implements X509TrustManager { ... }
+          - pattern: class $C implements HostnameVerifier { ... }
+          - pattern: public boolean verify(String $H, SSLSession $S) { return true; }
+
+  # -- IPC -------------------------------------------------------------------
+
+  - id: securion.android.implicit-intent-secret
+    languages: [java, kotlin]
+    severity: WARNING
+    message: >-
+      A value whose name suggests a credential is placed in an Intent. An implicit
+      Intent can be delivered to any application that registers for the action.
+    metadata:
+      category: android_ipc
+      sub_category: implicit_intent
+      cwe:
+        - "CWE-927: Use of Implicit Intent for Sensitive Communication"
+      confidence: MEDIUM
+      impact: Another application on the device can read the value.
+      recommendation: >-
+        Use an explicit Intent naming the component, or a broadcast protected by a
+        signature-level permission.
+    patterns:
+      - pattern: $INTENT.putExtra($KEY, $VALUE)
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: (?i)".*(password|passwd|pwd|token|secret|api_?key|session|auth|otp|pin).*"
+
+  - id: securion.android.intent-redirect
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      An Intent taken from an incoming value is started directly, or parsed from a URI
+      string. In an exported component another application can choose the target and
+      reach a component that was not meant to be reachable.
+    metadata:
+      category: android_ipc
+      sub_category: intent_redirect
+      cwe:
+        - "CWE-926: Improper Export of Android Application Components"
+      confidence: MEDIUM
+      impact: An attacker may reach non-exported components through this one.
+      recommendation: >-
+        Build the Intent explicitly, and validate any component or URI from external
+        input against a fixed allowlist.
+    patterns:
+      - pattern-either:
+          - pattern: startActivity(getIntent().getParcelableExtra(...))
+          - pattern: startActivity(Intent.parseUri(...))
+          - pattern: startActivity($INTENT.getParcelableExtra(...))
+
+  # -- Logging ---------------------------------------------------------------
+
+  - id: securion.android.sensitive-logging
+    languages: [java, kotlin]
+    severity: WARNING
+    message: >-
+      A value whose name suggests a credential is written to the log. Android logs are
+      readable by other processes on older versions and by anyone holding a debug
+      build.
+    metadata:
+      category: android_logging
+      sub_category: sensitive_logging
+      cwe:
+        - "CWE-532: Insertion of Sensitive Information into Log File"
+      confidence: MEDIUM
+      impact: Credentials may be recoverable from device logs.
+      recommendation: >-
+        Remove the value from the log statement, or gate logging behind a build flag
+        and redact the sensitive part.
+    patterns:
+      - pattern-either:
+          - pattern: Log.$LEVEL($TAG, $MSG)
+          - pattern: Log.$LEVEL($TAG, $MSG, $THROWABLE)
+          - pattern: System.out.println($MSG)
+      - metavariable-regex:
+          metavariable: $MSG
+          regex: (?i).*(password|passwd|pwd|token|secret|api_?key|session|credential).*
+
+  # -- Generic JVM issues ----------------------------------------------------
+
+  - id: securion.android.runtime-exec
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A command is executed through the runtime. If any part is externally influenced
+      this becomes command injection on the device.
+    metadata:
+      category: injection
+      sub_category: command
+      cwe:
+        - "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      confidence: MEDIUM
+      impact: An attacker could execute commands as the application.
+      recommendation: >-
+        Avoid a shell; if a command is unavoidable, pass a fixed argument array and
+        validate every value.
+    patterns:
+      - pattern: Runtime.getRuntime().exec(...)
+
+  - id: securion.android.java-deserialization
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      An object is deserialized from a stream. Java deserialization of untrusted data
+      can lead to code execution through gadget chains.
+    metadata:
+      category: insecure_deserialization
+      sub_category: java_deserialization
+      cwe:
+        - "CWE-502: Deserialization of Untrusted Data"
+      confidence: MEDIUM
+      impact: Deserializing hostile data may execute arbitrary code.
+      recommendation: >-
+        Do not use Java serialization for data crossing a trust boundary; use a
+        data-only format and validate the result.
+    patterns:
+      - pattern-either:
+          - pattern: $OIS.readObject()
+          - pattern: $OIS.readUnshared()
+
+  - id: securion.android.path-traversal
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A file path is built by concatenating a value that may come from outside the
+      application, with no check that it stays inside the intended directory.
+    metadata:
+      category: path_traversal
+      sub_category: file_access
+      cwe:
+        - "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      confidence: LOW
+      impact: Files outside the intended directory may be read or written.
+      recommendation: >-
+        Resolve the canonical path and verify it is inside the base directory before
+        opening the file.
+    patterns:
+      - pattern-either:
+          - pattern: new File($BASE + $X)
+          - pattern: new FileInputStream($BASE + $X)

@@ -188,7 +188,11 @@ class SemgrepAdapter(Adapter):
         if not availability.is_available:
             return AdapterResult.not_run(f"semgrep unavailable: {availability.reason}")
 
-        argv = self._build_argv(availability, request, rules)
+        targets = self._collect_targets(request)
+        if not targets:
+            return AdapterResult.not_run(f"no scannable source files found under {request.path}")
+
+        argv = self._build_argv(availability, request, rules, targets)
         try:
             completed = self.runner.run(argv, timeout=request.timeout, cwd=request.path)
         except ExecutionTimeout as exc:
@@ -237,23 +241,54 @@ class SemgrepAdapter(Adapter):
         )
 
     def _build_argv(
-        self, availability: Availability, request: SemgrepRequest, rules: Path
+        self,
+        availability: Availability,
+        request: SemgrepRequest,
+        rules: Path,
+        targets: list[Path],
     ) -> list[str]:
+        """Build the command line, naming every file to scan.
+
+        Semgrep, when run inside a git repository, scans only files git tracks — even
+        with ``--no-git-ignore``. Pointing it at ``.`` therefore misses new or
+        untracked files, which is exactly the state of a working tree under
+        development, and the scan would silently report nothing for them.
+
+        Naming the files explicitly means what the operator pointed at is what gets
+        scanned, and SecuriOn's own traversal (size limits, symlinks, ignored
+        directories) is what decides scope.
+        """
         argv = [
             availability.found_at or self.executable,
             "--config",
             str(rules),
             "--json",
             "--quiet",
-            "--no-git-ignore",  # scan what the operator pointed at, not just git's view
+            "--no-git-ignore",
             "--metrics=off",  # no telemetry
         ]
         if request.max_target_bytes is not None:
             argv += ["--max-target-bytes", str(request.max_target_bytes)]
         for pattern in request.exclude:
             argv += ["--exclude", pattern]
-        argv.append(".")
+        argv += [str(path) for path in targets]
         return argv
+
+    def _collect_targets(self, request: SemgrepRequest) -> list[Path]:
+        """Select the files to scan, using SecuriOn's own traversal rules.
+
+        Returned relative to the scan root, because that is the cwd the engine runs
+        in and what it echoes back as a result path. An absolute argument makes the
+        engine report an absolute path, which then cannot be expressed relative to
+        the scan root and would be reported as an unusable location.
+        """
+        from securion.adapters.traversal import collect
+
+        report = collect(
+            request.path,
+            max_file_bytes=request.max_target_bytes or 2 * 1024 * 1024,
+        )
+        return [Path(target.relative) for target in report.targets]
 
     def _persist_raw(self, request: SemgrepRequest, stdout: str) -> dict[str, Path]:
         """Store the engine's own output so a finding can be traced back to it."""
