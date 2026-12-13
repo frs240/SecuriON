@@ -1,7 +1,7 @@
 # Architecture Decision Records — SecuriON implementation
 
 These records cover decisions made while implementing SecuriON. The blueprint's
-own ADRs live in [`securion-blueprint/docs/ADR.md`](../securion-blueprint/docs/ADR.md).
+own ADRs live in [`securion-blueprint/docs/ADR.md`](../securion-blueprint/SecuriON_V2/docs/ADR.md).
 
 ## ADR-007: Two-choice interactive menu, unified engine and report model
 

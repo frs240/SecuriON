@@ -64,6 +64,46 @@ class TestProcessExitCodes:
         )
         assert completed.returncode == 2
 
+    def test_every_direct_import_is_a_declared_dependency(self) -> None:
+        """A transitive dependency can vanish when its parent changes its pinning.
+
+        `securion.cli` imports `click` for exit-code handling. It worked only because
+        typer depends on click; a wheel installed with its declared dependencies alone
+        failed with `ModuleNotFoundError: No module named 'click'`.
+        """
+        import ast
+        import sys
+        import tomllib
+
+        declared = {
+            name.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
+            for name in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+                "project"
+            ]["dependencies"]
+        }
+        # Import name -> distribution name, where they differ.
+        renames = {"yaml": "pyyaml", "pydantic_core": "pydantic"}
+
+        offenders: set[str] = set()
+        for path in (ROOT / "src" / "securion").rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    names = [node.module]
+                else:
+                    continue
+                for name in names:
+                    top = name.split(".")[0]
+                    if top in sys.stdlib_module_names or top == "securion":
+                        continue
+                    distribution = renames.get(top, top).lower()
+                    if distribution not in declared:
+                        offenders.add(f"{path.name}: {top}")
+
+        assert not offenders, "undeclared direct imports: " + ", ".join(sorted(offenders))
+
     def test_stdout_stays_parseable_json(self, tmp_path: Path) -> None:
         """Logs go to stderr, so `| jq` works."""
         import json

@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(exc.exit_code)
     except KeyboardInterrupt:
         return int(ExitCode.CANCELLED)
-    except Exception:  # noqa: BLE001 - a bug must not masquerade as a normal failure
+    except Exception:
         import traceback
 
         traceback.print_exc()

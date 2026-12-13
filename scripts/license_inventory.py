@@ -13,7 +13,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import sys
 from importlib import metadata
 from pathlib import Path
 
@@ -62,7 +61,9 @@ def _licence(name: str) -> tuple[str, str]:
     if legacy and "\n" not in legacy and len(legacy) < 60:
         return legacy, "License field"
     for entry in dist.files or []:
-        if "LICEN" in str(entry).upper() and str(entry).upper().endswith(("LICENSE", "LICENSE.TXT")):
+        if "LICEN" in str(entry).upper() and str(entry).upper().endswith(
+            ("LICENSE", "LICENSE.TXT")
+        ):
             path = dist.locate_file(entry)
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
@@ -115,7 +116,7 @@ def build() -> str:
         "",
         "| Engine | Licence | Note |",
         "| --- | --- | --- |",
-        *[f"| {n} | {l} | {note} |" for n, l, note in ENGINES],
+        *[f"| {n} | {licence} | {note} |" for n, licence, note in ENGINES],
         "",
         "## Rules",
         "",

@@ -29,7 +29,7 @@ securion --version
 ```
 
 Replace `OWNER/REPOSITORY` with the repository you were given access to. A tagged
-release can be pinned the same way: `"git+https://…@v0.1.0"`.
+release can be pinned the same way: `"git+https://…@v0.2.0"`.
 
 **From a checkout** (for development):
 
@@ -362,22 +362,25 @@ and never runs destructive, denial-of-service, brute-force, or data-exfiltration
 is redacted by default and sensitive evidence is excluded from exports.
 
 A clean scan does not prove an application is secure. See
-[`securion-blueprint/docs/THREAT_MODEL_AND_SAFETY.md`](securion-blueprint/docs/THREAT_MODEL_AND_SAFETY.md).
+[`securion-blueprint/SecuriON_V2/docs/THREAT_MODEL_AND_SAFETY.md`](securion-blueprint/SecuriON_V2/docs/THREAT_MODEL_AND_SAFETY.md).
 
 ## Documentation
 
-The product specification lives in [`securion-blueprint/`](securion-blueprint/):
+The product specification lives in [`securion-blueprint/`](securion-blueprint/). [`SecuriON_V2/`](securion-blueprint/SecuriON_V2/) is the current one; [`SecuriON_V1/`](securion-blueprint/SecuriON_V1/) is kept for history:
 
-- [`docs/PRD.md`](securion-blueprint/docs/PRD.md)
-- [`docs/ARCHITECTURE.md`](securion-blueprint/docs/ARCHITECTURE.md)
-- [`docs/SECURITY_TEST_MATRIX.md`](securion-blueprint/docs/SECURITY_TEST_MATRIX.md)
-- [`docs/CLI_AND_DATA_CONTRACTS.md`](securion-blueprint/docs/CLI_AND_DATA_CONTRACTS.md)
-- [`docs/CLI_UX_SPEC.md`](securion-blueprint/docs/CLI_UX_SPEC.md)
-- [`docs/IMPLEMENTATION_PLAN.md`](securion-blueprint/docs/IMPLEMENTATION_PLAN.md)
-- [`docs/QUALITY_AND_EVALUATION.md`](securion-blueprint/docs/QUALITY_AND_EVALUATION.md)
-- [`docs/THREAT_MODEL_AND_SAFETY.md`](securion-blueprint/docs/THREAT_MODEL_AND_SAFETY.md)
-- [`docs/ADR.md`](securion-blueprint/docs/ADR.md)
-- [`docs/REFERENCES.md`](securion-blueprint/docs/REFERENCES.md)
+
+- [`docs/PRD.md`](securion-blueprint/SecuriON_V2/docs/PRD.md)
+- [`docs/ARCHITECTURE.md`](securion-blueprint/SecuriON_V2/docs/ARCHITECTURE.md)
+- [`docs/SECURITY_TEST_MATRIX.md`](securion-blueprint/SecuriON_V2/docs/SECURITY_TEST_MATRIX.md)
+- [`docs/CLI_AND_DATA_CONTRACTS.md`](securion-blueprint/SecuriON_V2/docs/CLI_AND_DATA_CONTRACTS.md)
+- [`docs/CLI_UX_SPEC.md`](securion-blueprint/SecuriON_V2/docs/CLI_UX_SPEC.md)
+- [`docs/IMPLEMENTATION_PLAN.md`](securion-blueprint/SecuriON_V2/docs/IMPLEMENTATION_PLAN.md)
+- [`docs/QUALITY_AND_EVALUATION.md`](securion-blueprint/SecuriON_V2/docs/QUALITY_AND_EVALUATION.md)
+- [`docs/THREAT_MODEL_AND_SAFETY.md`](securion-blueprint/SecuriON_V2/docs/THREAT_MODEL_AND_SAFETY.md)
+- [`docs/ADR.md`](securion-blueprint/SecuriON_V2/docs/ADR.md)
+- [`docs/REFERENCES.md`](securion-blueprint/SecuriON_V2/docs/REFERENCES.md)
+
+Release status: [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md) gives the phase-by-phase verdict, what was verified and how, and what is not implemented. Licences: [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md). Engine prerequisites: [`docs/ENGINE_SETUP_MATRIX.md`](docs/ENGINE_SETUP_MATRIX.md).
 
 Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md), [`docs/PHASE3_NOTES.md`](docs/PHASE3_NOTES.md), [`docs/PHASE4_NOTES.md`](docs/PHASE4_NOTES.md), [`docs/PHASE6_NOTES.md`](docs/PHASE6_NOTES.md). Architecture decisions taken during implementation: [`docs/ADR_IMPLEMENTATION.md`](docs/ADR_IMPLEMENTATION.md).
 

@@ -10,10 +10,13 @@
 
 authorization:
   # Active testing is refused unless this is true AND expires_at is in the future.
+  # The date below is a distant placeholder so this file stays valid to copy and
+  # validate. Replace owner, purpose and expires_at with the real authorization
+  # you hold; an expiry you did not choose is not an authorization.
   acknowledged: true
   owner: "Project owner / organization"
   purpose: "Authorized assessment of the local lab application"
-  expires_at: "2026-12-31T23:59:00Z" # must include a timezone
+  expires_at: "2099-12-31T23:59:00Z" # must include a timezone
 
 targets:
   - scheme: "http" # http or https

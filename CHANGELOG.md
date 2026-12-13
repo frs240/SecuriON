@@ -6,6 +6,29 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+*(Nothing yet. The entries below shipped as 0.2.0.)*
+
+## [0.2.0] - 2026-12-14
+
+Phase 6 reporting and evaluation, plus the fixes a release build exposed. The
+minor version moves because exit codes changed: a command that previously exited
+`0` on failure now returns its documented code, which can break a pipeline that
+was silently passing.
+
+### Fixed — every command exited 0
+
+`cli.main()` ran Click with `standalone_mode=False` and discarded the returned value.
+In that mode Click *returns* the exit code instead of calling `sys.exit`, so every
+invocation returned `0`. `securion api scan` printed `NOT IMPLEMENTED` and exited **0**;
+so did `mobile runtime` and a missing required option. A pipeline would have read
+success. `typer.testing.CliRunner` never sees this — it reads the exit code from the
+exception Typer raises — so only running the installed program showed it.
+
+The wrapper now uses `standalone_mode=True`, so Click's own semantics apply (usage
+error 2), and maps anything that escapes: cancelled 5, unexpected error 6.
+`tests/integration/test_cli_process.py` runs the module as a subprocess and asserts the
+real process codes.
+
 ### Fixed — a missing engine reported the wrong exit code
 
 A scan where nothing ran because an engine was absent exited `4` (`ENGINE_ERROR`),
@@ -46,6 +69,24 @@ Verified by installing the wheel into a clean venv with Semgrep and running real
 The package is runnable as a module, so the CLI works where the console-script
 directory is not on `PATH`. Four packaging tests now cover `-m`, the entry point, the
 rule packs' presence and their content.
+
+### Added — release artifacts and checks
+
+- `.github/workflows/release.yml`: on a `v*` tag, build the wheel and sdist, run
+  `twine check`, assert the tag matches the package version, assert each artifact ships
+  both rule packs and the redaction module, install the wheel into an empty environment
+  and run the CLI there, then attach the artifacts to the GitHub release. PyPI
+  publication is deliberately not attempted: it needs the owner's trusted-publisher
+  setup.
+- `.github/workflows/ci.yml`: a `packaging` job (build, content check, clean install)
+  and a `dependency-audit` job that audits a clean wheel install rather than the
+  development environment, which also carries the engines' own dependencies.
+- `scripts/license_inventory.py` and `docs/THIRD_PARTY_LICENSES.md`: the licence
+  inventory is generated from installed package metadata, not typed by hand.
+- `docs/ENGINE_SETUP_MATRIX.md`: per-engine source, prerequisite, tested version and
+  absent behaviour, with real output.
+- `docs/RELEASE_READINESS.md`: the phase-by-phase verdict with every check and its
+  result, and an explicit list of what is not implemented.
 
 ### Added — V2 audit and gap matrix
 

@@ -172,10 +172,10 @@ tree, exposed three faults that no test caught (see `docs/V1_IMPLEMENTATION_AUDI
 
 | Step | Result |
 | --- | --- |
-| `pip wheel .` | Builds `securion_cli-0.1.0-py3-none-any.whl` |
+| `pip wheel .` | Builds `securion_cli-0.2.0-py3-none-any.whl` |
 | Wheel contains both rule packs | `securion/rules/{python,android}/security.yaml` present |
 | Wheel contains `securion.evidence` | present (previously absent — `.gitignore`) |
-| `pip install <wheel>` in an empty venv | `securion --version` → `securion 0.1.0` |
+| `pip install <wheel>` in an empty venv | `securion --version` → `securion 0.2.0` |
 | `python -m securion --version` | same |
 | `pip install <sdist>` in an empty venv | same; the sdist is what pip builds from `git+https://` |
 | Real scan from the installed wheel | 3 findings, clean rule ids |

@@ -2,8 +2,8 @@
 
 ## Before you start
 
-Read [`AGENTS.md`](securion-blueprint/AGENTS.md) and the documents in
-[`securion-blueprint/docs/`](securion-blueprint/docs/). Where the blueprint and the
+Read [`AGENTS.md`](securion-blueprint/SecuriON_V2/AGENTS.md) and the documents in
+[`securion-blueprint/docs/`](securion-blueprint/SecuriON_V2/docs/). Where the blueprint and the
 implementation disagree, the blueprint is the specification and the disagreement
 is a bug in one of them — record the resolution in
 [`docs/ADR_IMPLEMENTATION.md`](docs/ADR_IMPLEMENTATION.md) rather than silently

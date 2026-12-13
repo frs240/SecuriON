@@ -27,11 +27,11 @@ honest boundary.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full suite | `pytest` | **915 passed, 4 skipped**, exit 0 |
+| Full suite | `pytest` | **922 passed, 4 skipped**, exit 0 |
 | Lint / format | `ruff check .`, `ruff format --check .` | clean |
 | Wheel build | `python -m build` | wheel + sdist built |
 | Published metadata | `twine check dist/*` | **PASSED** for both |
-| Install into empty venv | `pip install dist/*.whl` | `securion --version` → `0.1.0` |
+| Install into empty venv | `pip install dist/*.whl` | `securion --version` → `0.2.0` |
 | Module entry point | `python -m securion --version` | works |
 | Real SAST from that install | `code scan --adapters semgrep` | 3 findings, clean rule ids, exit 1 |
 | Real Android source from that install | `mobile source` | 13 findings, accurate lines |
@@ -42,21 +42,25 @@ honest boundary.
 | JSON stdout purity | `code scan --format json 2>/dev/null` | parses as JSON (logs go to stderr) |
 | Doctor on a clean install | `securion doctor` | every engine listed, absent ones with a reason, none claimed available |
 | Dependency audit (runtime closure) | `pip_audit --local` on the wheel install | **no advisories** |
+| Clean install, declared deps only | wheel built `--no-deps`, installed alone | runs; exit codes correct |
+| Process exit codes | `python -m securion …` subprocess, 8 cases | usage 2, not-implemented 3, success 0 |
 | Dependency audit (dev environment) | `pip_audit` | 3 packages with advisories — all pulled by engines, see §6 |
 
 ## 3. Defects found and fixed during this audit
 
-All four were real, and all four would have shipped:
+All six were real, and all six would have shipped:
 
-1. **`.gitignore` ignored the redaction module.** `evidence/` was unanchored and
+1. **The console script discarded its exit code**, so every command exited `0`.
+2. **`.gitignore` ignored the redaction module.** `evidence/` was unanchored and
    matched `src/securion/evidence/`; a clone could not `import securion`.
-2. **Rule packs were outside the package**, so a wheel had none and SAST would report
+3. **Rule packs were outside the package**, so a wheel had none and SAST would report
    `NOT_RUN` on every installed machine.
-3. **Rule ids depended on the install path**, so the fingerprint changed per machine.
-4. **A missing engine exited 4 instead of 3**, sending users to debug rather than to
+4. **Rule ids depended on the install path**, so the fingerprint changed per machine.
+5. **A missing engine exited 4 instead of 3**, sending users to debug rather than to
    install. The test that pinned 4 was corrected.
+6. **`click` was an undeclared dependency**, so a clean install could not start.
 
-Each has a regression test. (1)–(3) now have a CI job that builds the artifacts,
+Each has a regression test. (2)–(4) now have a CI job that builds the artifacts,
 checks their contents, and runs the CLI from a clean install.
 
 ## 4. Release artifacts produced by this audit
@@ -103,3 +107,55 @@ environment reports more than the shipped one.
 `docs/V2_GAP_MATRIX.md` has the per-check detail. The general rule this project holds
 to: a check is described as working only when a source file, a test and a real run
 agree.
+## 8. Second defect found by the process-level check (after §3 was written)
+
+**The console script discarded its exit code.** `cli.main()` called
+`app(standalone_mode=False)` and ignored the returned value. Under that mode Click
+*returns* the exit code — including `2` for a usage error — instead of exiting, so every
+invocation returned `0`. `securion api scan` printed `NOT IMPLEMENTED` and exited **0**;
+so did `mobile runtime` and a missing required option. A CI pipeline would have read
+success.
+
+This was invisible to every existing test: `typer.testing.CliRunner` reads the exit
+code out of the exception Typer raises and never calls `cli.main`. It took running the
+installed program and checking `$?`.
+
+Fixed by running Click in `standalone_mode=True` (so Click's own exit semantics apply)
+and mapping anything that still escapes to the documented codes, with an unexpected
+error becoming 6 rather than 1. `tests/integration/test_cli_process.py` now runs the
+module as a subprocess and asserts the real process codes: usage error 2, NOT
+IMPLEMENTED 3, success 0, and JSON on stdout staying parseable.
+
+Lesson for the release: **test the program the user runs, not only the function it
+calls.** Three of the four packaging defects and this one share that cause.
+
+## 9. Third defect from the process-level check: an undeclared dependency
+
+`securion.cli` imports `click` to read Click's exception exit codes. `click` was not
+declared: it arrived only because `typer` depends on it. A wheel installed with its
+declared dependencies alone failed to start:
+
+```
+ModuleNotFoundError: No module named 'click'
+```
+
+This was masked for the whole project because the development environment always has
+`click` (typer pulls it in) and the editable install sees it too. `click>=8.1` is now a
+declared dependency, and a test walks every top-level import in `src/securion/` and
+fails when one is neither stdlib nor declared in `pyproject.toml`.
+
+Verified after the fix: a wheel built with `--no-deps` and installed alone runs
+`securion --version` and returns exit `3` for `api scan`.
+
+## 10. The pattern behind all five defects
+
+Every defect this audit found shares one cause: **the tests exercised the source tree,
+not the program a user receives.** An editable checkout has `rules/`, has every file
+`.gitignore` hides, has every transitive dependency, and `CliRunner` never calls the
+`main()` wrapper that sets the exit code.
+
+The fix is structural, not a promise: `tests/integration/test_cli_process.py` runs the
+module as a subprocess and asserts real exit codes; the `packaging` CI job builds the
+artifacts, checks their contents, and runs the CLI from an empty environment; the
+`dependency-audit` job audits a clean wheel install. Each of the five defects would now
+fail one of those.

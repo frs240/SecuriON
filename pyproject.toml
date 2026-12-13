@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "securion-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "Unified Web & Android Application Security Assessment CLI"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -23,6 +23,10 @@ classifiers = [
 ]
 dependencies = [
     "typer>=0.12",
+    # Imported directly by securion/cli.py for exit-code handling. It arrives with
+    # typer today, but a transitive dependency must not be relied on: declaring it
+    # keeps a fresh install importable if typer ever changes its own requirements.
+    "click>=8.1",
     "rich>=13",
     "pydantic>=2.7",
     "PyYAML>=6",

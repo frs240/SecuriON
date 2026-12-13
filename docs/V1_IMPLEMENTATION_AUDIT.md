@@ -13,9 +13,9 @@ results are given exactly as run.
 | Item | Status | Evidence |
 | --- | --- | --- |
 | `pyproject.toml` metadata | IMPLEMENTED_AND_TESTED | Valid hatchling build; `pip wheel` succeeds |
-| Console entry point | IMPLEMENTED_AND_TESTED | `[project.scripts] securion = "securion.main:app"`; `securion --version` → `securion 0.1.0` after a clean-venv wheel install |
+| Console entry point | IMPLEMENTED_AND_TESTED | `[project.scripts] securion = "securion.main:app"`; `securion --version` → `securion 0.2.0` after a clean-venv wheel install |
 | Wheel installs and imports | IMPLEMENTED_AND_TESTED | See §2 — this was **broken** and is now fixed |
-| `python -m securion` | IMPLEMENTED_AND_TESTED | `src/securion/__main__.py`; `python -m securion --version` → `securion 0.1.0` |
+| `python -m securion` | IMPLEMENTED_AND_TESTED | `src/securion/__main__.py`; `python -m securion --version` → `securion 0.2.0` |
 | `pip install git+https://…` | BLOCKED | Needs a public repository URL. The sdist pip builds from that URL was installed in an empty venv and works (§2) |
 | README: git install / upgrade / uninstall | IMPLEMENTED_AND_TESTED | README has the `git+https://` line, `--upgrade --force-reinstall` and `pip uninstall securion-cli` |
 | README: supported OS/Python matrix | PARTIAL | explicit table for Python 3.11–3.13 and Windows/Linux; Linux is CI-configured, not verified here, and macOS is stated as unsupported |
@@ -139,7 +139,7 @@ fingerprint deliberately excludes evidence, timestamps and severity
 
 ## 8. Test and CI state
 
-- 915 tests pass, 4 skip (the MobSF and ADB engine tests, whose engines are absent).
+- 922 tests pass, 4 skip (the MobSF and ADB engine tests, whose engines are absent).
 - Engine tests are marked and run in a separate CI job with Semgrep and pip-audit
   installed; the main job passes with no engine present.
 - CI runs on `ubuntu-latest` and `windows-latest`, Python 3.11–3.13.
