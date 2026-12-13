@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from securion.analysis.correlate import correlate
 from securion.models import DISCLAIMER, Evidence, Finding, Scan, ToolRun
 from securion.reporting.coverage import build_coverage, summarise
 
@@ -86,6 +87,7 @@ def build_report(
     summary = scan.summarize(findings, tool_runs)
     exportable_evidence = [e for e in evidence if e.exportable]
     coverage_rows = build_coverage(tool_runs, findings)
+    correlation_groups = correlate(findings)
     return {
         "schema_version": REPORT_SCHEMA_VERSION,
         "scan": {
@@ -120,6 +122,7 @@ def build_report(
             "checks": [row.to_dict() for row in coverage_rows],
             "summary": summarise(coverage_rows),
         },
+        "correlations": [group.to_dict() for group in correlation_groups],
         "findings": [_finding_payload(f) for f in sorted(findings, key=lambda f: f.fingerprint)],
         "evidence": [
             {

@@ -15,6 +15,29 @@ minor version moves because exit codes changed: a command that previously exited
 `0` on failure now returns its documented code, which can break a pipeline that
 was silently passing.
 
+### Added — V2 provenance, coverage and engine manager
+
+- **Finding provenance** (`models/provenance.py`, `core/provenance.py`): every
+  finding carries the engine, engine version, rule id and name, the engine's own
+  severity and confidence, the detection method, the target, the profile, the
+  observation time and the raw artifact. Stamped by the orchestrator on all four
+  paths, excluded from the fingerprint so an engine upgrade does not make every
+  finding look new.
+- **Coverage table** (`reporting/coverage.py`): one row per engine run in the JSON
+  and HTML reports, with a status that never calls a skipped check a pass. `partial`,
+  `timeout` and `error` are ERROR; zero checks is incomplete, not clean.
+- **Engine detection** (`securion engines list|info`): the six V2.1 engines, the V2.1
+  status vocabulary, and no claim that an absent engine is usable.
+- **`securion setup --check`**: read-only; exits 3 when a required engine is missing.
+- **`securion setup <engine>` and `--all`**: consent-gated pip installation, plans
+  shown before consent, `--dry-run` executes nothing, success verified by detecting
+  the engine again rather than trusting an exit code. Release-binary engines report
+  their official source and are not downloaded.
+- **`securion update`**: updates `securion-cli` only. No engine-update flag exists,
+  because V2.1 §3 requires separate approval for that.
+- **Setup registry** (`engines/registry.py`): advisory JSON cache, revalidated on
+  every detection, with no field that could hold a credential.
+
 ### Fixed — every command exited 0
 
 `cli.main()` ran Click with `standalone_mode=False` and discarded the returned value.

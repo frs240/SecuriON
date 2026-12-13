@@ -212,6 +212,39 @@ def _coverage_block(coverage: dict[str, Any]) -> str:
     return headline + "\n".join(rows)
 
 
+def _correlation_block(groups: list[dict[str, Any]]) -> str:
+    """Issues more than one engine reported.
+
+    Rendered only when there is something to say. The severity shown is the most severe
+    single engine assessment, and the wording says so, because a reader who sees
+    "reported by 2 engines" may otherwise assume the tools agreed on the risk.
+    """
+    if not groups:
+        return ""
+    rows = [
+        "<table><thead><tr><th>Location</th><th>Category</th><th>Engines</th>"
+        "<th>Severity</th><th>Rule ids</th></tr></thead><tbody>"
+    ]
+    for group in groups:
+        rows.append(
+            "<tr>"
+            f"<td><code>{_esc(group['location'])}</code></td>"
+            f"<td>{_esc(group['category'])}</td>"
+            f"<td>{_esc(', '.join(group['engines']))}</td>"
+            f"<td>{_esc(group['severity'])}</td>"
+            f"<td>{_esc(', '.join(group['rule_ids']) or '-')}</td>"
+            "</tr>"
+        )
+    rows.append("</tbody></table>")
+    return (
+        "<h2>Correlated findings</h2>"
+        "<p>These issues were reported independently by more than one engine. Each "
+        "engine's own finding is kept in the list above with its own evidence and rule "
+        "id. The severity shown is the most severe single assessment; it is not raised "
+        "because several tools agreed.</p>\n" + "\n".join(rows)
+    )
+
+
 def _tool_runs_table(tool_runs: list[ToolRun]) -> str:
     if not tool_runs:
         return "<p>The following engine runs were recorded: none.</p>"
@@ -273,6 +306,7 @@ def render_html(
     )
 
     coverage_block = _coverage_block(report["coverage"])
+    correlation_block = _correlation_block(report.get("correlations") or [])
 
     return f"""<!doctype html>
 <html lang="en">
@@ -316,6 +350,7 @@ target type <code>{_esc(meta["target_type"])}</code>, status <code>{_esc(meta["s
 <h2>Coverage</h2>
 {coverage_block}
 
+{correlation_block}
 <h2>Findings</h2>
 {finding_blocks}
 

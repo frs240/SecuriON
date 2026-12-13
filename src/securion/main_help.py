@@ -35,6 +35,11 @@ Available now
   securion report export SCAN_ID --format html|json|sarif
   securion report compare BASELINE_ID CURRENT_ID
   securion report demo
+  securion engines list
+  securion engines info ENGINE
+  securion setup --check
+  securion setup ENGINE [--yes|--dry-run]
+  securion update [--yes|--dry-run]
 
 Available commands
   {{COMMANDS}}

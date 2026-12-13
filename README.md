@@ -107,9 +107,38 @@ securion                       # interactive menu (TTY only)
 | `securion report export SCAN_ID --format html\|json\|sarif` | Export from stored results |
 | `securion report compare BASELINE CURRENT` | What changed between two stored scans |
 | `securion report demo` | Persist an empty demo scan and export it |
+| `securion engines list` | Detect external engines; installs nothing |
+| `securion engines info ENGINE` | Requirements, install method and official source |
+| `securion setup --check` | Report which engines are present or missing |
+| `securion setup ENGINE [--yes\|--dry-run]` | Install a pip engine after showing the plan |
+| `securion setup --all [--yes\|--dry-run]` | Walk every engine |
+| `securion update [--yes\|--dry-run]` | Update SecuriON itself |
 
 Report export never launches a second scan: terminal output and exported reports are both
 rendered from the same persisted result.
+
+## External engines
+
+```bash
+securion engines list            # what is on this machine, table or --format json
+securion engines info semgrep    # requirements and official source
+securion setup --check           # exit 3 if anything required is missing
+securion setup semgrep           # prints the exact pip command; installs nothing
+securion setup semgrep --yes     # installs, then detects again to verify
+securion setup --all --dry-run   # plan for every engine, installs nothing
+```
+
+Detection comes first: an engine that is already usable is never reinstalled. Without
+`--yes` nothing is installed — the command shows the argv, the official source and the
+scope, then stops. `--dry-run` prints the same plan and exits without running anything.
+
+Only pip-installable engines (Semgrep) can be installed by SecuriON. ZAP, MobSF,
+Gitleaks, OSV-Scanner and ADB are separate tools distributed as release binaries or
+services; `setup` reports their official source rather than downloading them. SecuriON
+never elevates privileges, edits `PATH`, or changes a shell profile.
+
+`securion update` updates SecuriON only. Engine updates need a separately approved
+option and are not implemented.
 
 ## Comparing two scans
 

@@ -460,7 +460,6 @@ class TestNotImplementedCommands:
 
     def test_code_scan_left_the_not_implemented_set_in_phase_two(self, tmp_path: Path) -> None:
         """Documented here so the Phase 1 contract stays traceable."""
-        """Documented here so the Phase 1 contract stays traceable."""
         project = tmp_path / "project"
         project.mkdir()
         (project / "a.py").write_text("x = 1\n", encoding="utf-8")

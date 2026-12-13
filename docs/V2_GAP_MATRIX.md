@@ -9,6 +9,10 @@ Evidence for every "implemented" line is a source file plus a test file, listed 
 `docs/V1_IMPLEMENTATION_AUDIT.md`. A category is not a capability: the statuses below are
 per check, and a category heading is only as complete as its weakest unimplemented line.
 
+**Updated 2026-12-14.** Phases 1-4, 6 and the V2 provenance, coverage and engine-manager
+work are reflected here as they stand. Phase 5 (Android runtime, ADB) is deferred at the
+user's instruction and is not counted against the release.
+
 ## 1. Web coverage (WEB-A … WEB-H)
 
 | Check | Status | Engine / method | Notes |
@@ -51,11 +55,13 @@ per check, and a category heading is only as complete as its weakest unimplement
 | --- | --- |
 | Engine name, rule id, engine version, source adapter | IMPLEMENTED_AND_TESTED |
 | Relative path with line/column range | IMPLEMENTED_AND_TESTED |
-| Engine's original severity preserved | NOT_IMPLEMENTED |
-| `source_method` (SAST/DAST/SCA) | NOT_IMPLEMENTED |
-| Per-finding raw artifact reference | NOT_IMPLEMENTED |
-| `scan_profile`, `observed_at` per finding | PARTIAL (on the scan, not the finding) |
-| Multiple provenance records / correlation | NOT_IMPLEMENTED |
+| Engine's original severity preserved | IMPLEMENTED_AND_TESTED (`engine_severity` in `Provenance`) |
+| `source_method` (SAST/DAST/SCA) | IMPLEMENTED_AND_TESTED (`FindingMethod`) |
+| Per-finding raw artifact reference | IMPLEMENTED_AND_TESTED (`source_artifact`) |
+| `scan_profile`, `observed_at` per finding | IMPLEMENTED_AND_TESTED |
+| Multiple provenance records per finding | IMPLEMENTED_AND_TESTED (a list; nothing is merged away) |
+| Engine's original confidence preserved | IMPLEMENTED_AND_TESTED (`engine_confidence`) |
+| Cross-engine correlation of the same issue | NOT_IMPLEMENTED (records are kept side by side; nothing groups them) |
 | V2 validation vocabulary | PARTIAL (different words, same idea) |
 
 ## 4. Coverage accounting (V2 §7)
@@ -64,7 +70,7 @@ per check, and a category heading is only as complete as its weakest unimplement
 | --- | --- |
 | Six-value status vocabulary | IMPLEMENTED_AND_TESTED |
 | Execution counts in terminal and JSON | IMPLEMENTED_AND_TESTED |
-| Per-check coverage table in reports | NOT_IMPLEMENTED |
+| Per-check coverage table in reports | IMPLEMENTED_AND_TESTED (JSON and HTML, from one document) |
 | Derived scan status never overclaims | IMPLEMENTED_AND_TESTED |
 
 ## 5. Engine Manager (V2.1)
@@ -72,12 +78,15 @@ per check, and a category heading is only as complete as its weakest unimplement
 | Command | Status |
 | --- | --- |
 | `securion doctor` | IMPLEMENTED_AND_TESTED |
-| `securion setup` / `--all` / `--check` / `<engine>` | PLANNED |
-| `securion update` | PLANNED |
-| `securion engines list` / `info` | PLANNED |
-| Detect-before-install lifecycle | PLANNED |
-| Consent, `--dry-run`, checksum verification | PLANNED |
-| Setup registry | PLANNED |
+| `securion engines list` / `info` | IMPLEMENTED_AND_TESTED |
+| `securion setup --check` | IMPLEMENTED_AND_TESTED |
+| `securion setup <engine>` | PARTIAL — pip engines only (`semgrep`); release-binary engines are refused with their official source |
+| `securion setup --all` | PARTIAL — same restriction |
+| `securion update` | PARTIAL — updates `securion-cli` only; there is no engine-update option (V2.1 §3) |
+| Detect-before-install lifecycle | IMPLEMENTED_AND_TESTED (§4 steps 1–4, 9–12) |
+| Consent and `--dry-run` | IMPLEMENTED_AND_TESTED |
+| Checksum/signature verification | UNSUPPORTED — no downloader exists, so there is nothing to verify yet |
+| Setup registry | IMPLEMENTED_AND_TESTED (advisory; revalidated on every detect) |
 
 ## 6. Distribution (V2.1 §2)
 
@@ -86,8 +95,8 @@ per check, and a category heading is only as complete as its weakest unimplement
 | Valid package metadata and console entry point | IMPLEMENTED_AND_TESTED |
 | Wheel contains everything it needs | IMPLEMENTED_AND_TESTED (was broken; §2 of the audit) |
 | `pip install git+https://…` | BLOCKED — needs a public repository URL |
-| README git-install, upgrade, uninstall | PLANNED |
-| README OS/Python support matrix | PARTIAL |
+| README git-install, upgrade, uninstall | IMPLEMENTED_AND_TESTED |
+| README OS/Python support matrix | IMPLEMENTED_AND_TESTED (table; Linux is CI-configured, not verified here) |
 | `python -m securion` | PLANNED |
 
 ## 7. Suggested order of work

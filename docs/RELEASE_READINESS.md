@@ -92,6 +92,22 @@ of the three — verified by auditing a clean wheel install, which returns no ad
 This is recorded rather than silenced: a reviewer should be able to see why the dev
 environment reports more than the shipped one.
 
+## 6b. V2 additions completed after the first pass
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| V2 §5 provenance on every finding | DONE | `models/provenance.py`, `core/provenance.py`; stamped on the code, web, APK and Android-source paths |
+| V2 §7 coverage table | DONE | `reporting/coverage.py`; one row per engine run, JSON and HTML from one document |
+| V2.1 §3 engine detection | DONE | `engines/`; six engines, V2 status vocabulary, `engines list`/`info` |
+| V2.1 §3 `setup --check` | DONE | read-only; exits 3 when something is missing |
+| V2.1 §3 `setup <engine>` / `--all` | PARTIAL | pip engines only; release-binary engines report their official source |
+| V2.1 §3 `update` | PARTIAL | updates SecuriON; no engine-update option, as §3 requires separate approval |
+| V2.1 §6 setup registry | DONE | advisory JSON cache, revalidated on every detect, no credential field |
+| V2.1 §9 consent and `--dry-run` | DONE | nothing runs without `--yes`; `--dry-run` prints the argv and stops |
+
+Still absent: cross-engine correlation, the downloader and its checksum verification,
+and every Phase 5 capability.
+
 ## 7. What is *not* implemented — do not describe it as working
 
 - WEB-A authentication, WEB-B authorization/IDOR/BOLA, WEB-D runtime XSS, WEB-F API
@@ -100,9 +116,10 @@ environment reports more than the shipped one.
 - MOB-C/D/G runtime observation, MOB-E authentication flows, MOB-H mobile backend,
   MOB-I dependency inventory.
 - Every Phase 5 capability: ADB, emulator, proxy, workflow definitions.
-- `securion setup`, `securion update`, `securion engines list|info`.
-- V2's per-finding `provenance` object and the report coverage table.
-- Cross-engine correlation.
+- Installing a release-binary engine (ZAP, MobSF, Gitleaks, OSV-Scanner, ADB). The
+  downloader and its checksum verification are not written, so `setup <engine>` refuses
+  those engines and prints their official source.
+- Cross-engine correlation: provenance records sit side by side and nothing groups them.
 
 `docs/V2_GAP_MATRIX.md` has the per-check detail. The general rule this project holds
 to: a check is described as working only when a source file, a test and a real run

@@ -157,3 +157,67 @@ class TestCoverageInHtmlReport:
         assert coverage["summary"]["complete"] is False
         assert coverage["checks"][0]["status"] == "NOT_RUN"
         assert coverage["checks"][0]["reason"]
+
+
+class TestCorrelationInReports:
+    def test_a_scan_with_one_engine_has_no_groups(self, tmp_path: Path) -> None:
+        """Correlation needs two engines; one engine cannot corroborate itself."""
+        payload = bounded_scan(tmp_path)
+
+        assert payload["correlations"] == []
+
+    def test_the_report_always_carries_the_correlation_key(self, tmp_path: Path) -> None:
+        payload = bounded_scan(tmp_path)
+
+        assert "correlations" in payload
+
+    def test_two_engines_on_the_same_line_produce_a_group(self, tmp_path: Path) -> None:
+        """Built from persisted findings rather than a scanner run, so the group is
+        provable without two external engines."""
+        from securion.models import (
+            CodeLocation,
+            Finding,
+            Scan,
+            ScanStatus,
+            TargetType,
+            ToolRun,
+            ToolRunStatus,
+        )
+        from securion.reporting.json import build_report
+
+        scan = Scan(
+            target_type=TargetType.CODEBASE,
+            target_display="./repo",
+            profile="static",
+            status=ScanStatus.COMPLETED,
+        )
+        findings = [
+            Finding(
+                title="SQL injection",
+                category="injection",
+                asset_id="app.py",
+                source_adapter="semgrep",
+                source_rule_id="sec.a",
+                code_location=CodeLocation(file_path="app.py", start_line=10),
+            ),
+            Finding(
+                title="Possible SQL injection",
+                category="injection",
+                asset_id="app.py",
+                source_adapter="zap",
+                source_rule_id="zap.1",
+                code_location=CodeLocation(file_path="app.py", start_line=10),
+            ),
+        ]
+        runs = [
+            ToolRun(scan_id=scan.scan_id, adapter_id=e, tool_name=e, status=ToolRunStatus.SUCCESS)
+            for e in ("semgrep", "zap")
+        ]
+
+        document = build_report(scan, findings, [], runs)
+
+        assert len(document["correlations"]) == 1
+        group = document["correlations"][0]
+        assert group["engines"] == ["semgrep", "zap"]
+        assert group["severity"] == "unknown"  # both findings default to unknown
+        assert set(group["rule_ids"]) == {"sec.a", "zap.1"}
