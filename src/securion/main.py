@@ -563,21 +563,47 @@ def engines_info(
 
 @app.command("setup")
 def setup_cmd(
+    engine_id: Annotated[
+        str | None,
+        typer.Argument(help="Engine to install, e.g. semgrep. Omit to check all."),
+    ] = None,
     check: Annotated[
         bool,
-        typer.Option(
-            "--check", help="Report what is present and what is missing. Installs nothing."
-        ),
+        typer.Option("--check", help="Report what is present and what is missing."),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", help="Give consent to install the named engine."),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Show the plan; change nothing."),
     ] = False,
     data_dir: DataDirOpt = None,
 ) -> None:
-    """Check engine prerequisites. Installation is not implemented in this release.
+    """Detect engines, and install one through pip when it is asked for.
 
-    ``--check`` is the only behaviour: this command never downloads, executes a
-    downloaded artifact, or changes the host. When installation arrives it will sit
-    behind explicit consent and a dry run (V2.1 section 9).
+    Detection comes first: an engine that is already usable is never reinstalled.
+    Without ``--yes`` nothing is installed — the command shows the exact argv, the
+    official source and the scope, then stops. Exit ``3`` means something is missing
+    or unimplemented, so this can gate a setup step in a pipeline.
+
+    SecuriON never downloads a release binary, never elevates privileges, and never
+    edits PATH or a shell profile. Only pip-installable engines can be installed here;
+    the rest report their official source.
     """
+
     resolved = _data_dir(data_dir)
+
+    if engine_id is not None:
+        _setup_one_engine(
+            engine_id,
+            resolved,
+            yes=yes,
+            dry_run=dry_run,
+        )
+        return
+
     detections = _detections(resolved)
     _remember_detections(resolved, detections)
     _render_detections(detections, verbose=True)
@@ -591,25 +617,67 @@ def setup_cmd(
             f"Needs an endpoint: {', '.join(d.engine_id for d in needs_config) or 'none'}."
         )
         console.print(
-            "Install each from its official source (see `securion engines info <engine>`). "
-            "SecuriON does not download or bundle third-party engines.",
+            "Install one with `securion setup <engine>` (pip engines only), or from its "
+            "official source: `securion engines info <engine>`.",
             style="dim",
         )
     else:
         console.print("Every engine is present.")
+    if check:
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY if missing else ExitCode.OK)
+    raise typer.Exit(ExitCode.OK)
 
-    console.print(
-        "[dim]`securion setup` installs nothing in this release; only --check is available.[/dim]"
+
+def _setup_one_engine(engine_id: str, data_dir: Path, *, yes: bool, dry_run: bool) -> None:
+    """Install one engine, or explain why it cannot be installed here."""
+    from securion.engines import install as install_service
+
+    definition = engines.ENGINES_BY_ID.get(engine_id.strip().lower())
+    if definition is None:
+        console.print(
+            f"Unknown engine {engine_id!r}. Known: {', '.join(sorted(engines.ENGINES_BY_ID))}."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    detection = engines.detect(
+        definition, registered_path=SetupRegistry(data_dir).path_for(definition.engine_id)
     )
 
-    unimplemented = not check
-    if unimplemented:
-        console.print(
-            "Installing engines is NOT IMPLEMENTED. This release detects and explains; "
-            "it does not install."
-        )
-        raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
-    raise typer.Exit(ExitCode.MISSING_DEPENDENCY if missing else ExitCode.OK)
+    outcome = install_service.install(
+        definition,
+        detection=detection,
+        confirmed=yes,
+        dry_run=dry_run,
+        verify=lambda: engines.detect(definition),
+    )
+
+    if outcome.reused:
+        console.print(f"{definition.display_name} is already available: {outcome.detail}")
+        raise typer.Exit(ExitCode.OK)
+
+    if outcome.plan is not None and (outcome.cancelled or outcome.dry_run):
+        console.print(outcome.plan.describe())
+        if outcome.cancelled:
+            console.print(
+                "\nNothing was installed. Re-run with --yes to proceed, or --dry-run to "
+                "see the plan only.",
+                style="dim",
+            )
+        else:
+            console.print("\nDry run: nothing was installed.", style="dim")
+        raise typer.Exit(ExitCode.OK if outcome.dry_run else ExitCode.MISSING_DEPENDENCY)
+
+    if outcome.succeeded:
+        _remember_detections(data_dir, [engines.detect(definition)])
+        console.print(f"{definition.display_name}: {outcome.detail}")
+        raise typer.Exit(ExitCode.OK)
+
+    console.print(f"{definition.display_name}: {outcome.detail}")
+    raise typer.Exit(
+        ExitCode.MISSING_DEPENDENCY
+        if outcome.status is engines.EngineStatus.MISSING
+        else ExitCode.ENGINE_ERROR
+    )
 
 
 # -- assessment commands (not implemented in Phase 1) -----------------------

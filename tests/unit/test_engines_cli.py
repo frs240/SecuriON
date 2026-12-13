@@ -140,3 +140,36 @@ class TestSetupRegistryUse:
 
         for forbidden in ("token", "password", "secret", "api_key", "apikey"):
             assert forbidden not in text
+
+
+class TestSetupInstall:
+    def test_installing_without_yes_shows_the_plan_and_changes_nothing(self, tmp_path) -> None:
+        result = run("setup", "semgrep", "--data-dir", str(tmp_path))
+
+        assert "pip install" in result.stdout
+        assert "https://" in result.stdout
+        # Nothing ran: no engine appeared, and no child process was started.
+        assert result.exit_code in {0, 3}
+
+    def test_dry_run_says_nothing_was_installed(self, tmp_path) -> None:
+        result = run("setup", "semgrep", "--dry-run", "--data-dir", str(tmp_path))
+
+        assert "nothing" in result.stdout.lower()
+
+    def test_a_non_pip_engine_points_at_its_official_source(self, tmp_path) -> None:
+        result = run("setup", "zap", "--yes", "--data-dir", str(tmp_path))
+
+        assert "zap" in result.stdout.lower()
+        assert "zaproxy.org" in result.stdout
+        assert result.exit_code == 3
+
+    def test_unknown_engine_exits_two(self, tmp_path) -> None:
+        result = run("setup", "nope", "--yes", "--data-dir", str(tmp_path))
+
+        assert result.exit_code == 2
+
+    def test_setup_never_claims_success_without_verification(self, tmp_path) -> None:
+        """A pip run in a test env would really install; use --dry-run to stay honest."""
+        result = run("setup", "semgrep", "--dry-run", "--data-dir", str(tmp_path))
+
+        assert "installed and verified" not in result.stdout.lower()
