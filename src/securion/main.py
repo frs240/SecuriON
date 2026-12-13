@@ -10,14 +10,16 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.table import Table
 
-from securion import __version__
+from securion import __version__, engines
 from securion.comparison import compare_scans
 from securion.comparison import render_text as render_comparison_text
 from securion.core.config import load_config, validate_config_file
 from securion.core.exit_codes import ExitCode
 from securion.core.logging import configure_logging
 from securion.core.scope import Scope
+from securion.engines.registry import SetupRegistry
 from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
 from securion.models import ToolRunStatus
@@ -31,6 +33,7 @@ from securion.terminal import (
     make_console,
     status_text,
     supports_unicode,
+    table_box,
 )
 
 app = typer.Typer(
@@ -48,6 +51,7 @@ web_app = typer.Typer(help="Web application assessment.", no_args_is_help=True)
 api_app = typer.Typer(help="API assessment.", no_args_is_help=True)
 code_app = typer.Typer(help="Source-code assessment.", no_args_is_help=True)
 mobile_app = typer.Typer(help="Mobile (Android) assessment.", no_args_is_help=True)
+engines_app = typer.Typer(help="External engine detection.", no_args_is_help=True)
 
 for name, sub in (
     ("config", config_app),
@@ -58,6 +62,7 @@ for name, sub in (
     ("api", api_app),
     ("code", code_app),
     ("mobile", mobile_app),
+    ("engines", engines_app),
 ):
     app.add_typer(sub, name=name)
 
@@ -413,6 +418,198 @@ def report_demo(data_dir: DataDirOpt = None) -> None:
     result = demo.create(_data_dir(data_dir))
     console.print(result.scan.scan_id)
     raise typer.Exit(ExitCode.OK)
+
+
+# -- engines (V2.1) ---------------------------------------------------------
+
+
+def _detections(data_dir: Path | None = None) -> list[engines.Detection]:
+    """Detect every engine, using the setup registry only as a hint.
+
+    The registry is advisory (V2.1 section 6): a recorded path is tried first and falls
+    back to PATH, because the user may have moved or removed the tool.
+    """
+    registry = SetupRegistry(data_dir or _data_dir(None))
+    hints = registry.hints()
+    return [
+        engines.detect(definition, registered_path=hints.get(definition.engine_id))
+        for definition in engines.ENGINES
+    ]
+
+
+def _remember_detections(data_dir: Path, detections: list[engines.Detection]) -> None:
+    """Cache what was found, so the next run looks in the right place first.
+
+    Only a path is recorded for a usable engine; a missing one is recorded without a
+    path so `detect` keeps searching PATH rather than trusting a stale hint.
+    """
+    from datetime import UTC, datetime
+
+    registry = SetupRegistry(data_dir)
+    stamp = datetime.now(UTC).isoformat()
+    for detection in detections:
+        definition = engines.ENGINES_BY_ID[detection.engine_id]
+        fields: dict[str, object] = {
+            "method": definition.install_method.value,
+            "source": definition.official_source,
+            "checked_at": stamp,
+            "verified": detection.status is engines.EngineStatus.AVAILABLE,
+        }
+        if detection.path:
+            fields["path"] = detection.path
+        if detection.version:
+            fields["version"] = detection.version
+        registry.record(detection.engine_id, **fields)
+
+
+def _render_detections(detections: list[engines.Detection], *, verbose: bool = False) -> None:
+    console.print("[bold]Engines[/bold]")
+    for detection in detections:
+        definition = engines.ENGINES_BY_ID[detection.engine_id]
+        kind = "scanner" if definition.is_scanner else "bridge (not a scanner)"
+        console.print(
+            f"  {detection.engine_id:12}  {definition.display_name:26}  "
+            f"{detection.status.value:20}  {kind}"
+        )
+        if detection.version:
+            console.print(f"  {'':12}  version {detection.version} at {detection.path}")
+        elif detection.detail:
+            console.print(f"  {'':12}  {detection.detail}")
+        if verbose and definition.notes:
+            console.print(f"  {'':12}  {definition.notes}")
+
+
+@engines_app.command("list")
+def engines_list(
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+    data_dir: DataDirOpt = None,
+) -> None:
+    """Detect the external engines. Read-only: nothing is installed or downloaded."""
+    detections = _detections(_data_dir(data_dir))
+    if format == "json":
+        payload = {
+            "engines": [
+                {
+                    **detection.to_dict(),
+                    "display_name": engines.ENGINES_BY_ID[detection.engine_id].display_name,
+                    "is_scanner": engines.ENGINES_BY_ID[detection.engine_id].is_scanner,
+                    "is_service": engines.ENGINES_BY_ID[detection.engine_id].is_service,
+                    "official_source": engines.ENGINES_BY_ID[detection.engine_id].official_source,
+                }
+                for detection in detections
+            ]
+        }
+        console.print_json(json.dumps(payload))
+    elif format == "table":
+        _render_detections(detections)
+        console.print()
+        console.print(
+            "[dim]SecuriON detects engines; it does not install them. Each engine is a "
+            "separate tool with its own runtime and licence.[/dim]"
+        )
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+    raise typer.Exit(ExitCode.OK)
+
+
+@engines_app.command("info")
+def engines_info(
+    engine_id: Annotated[str, typer.Argument(help="Engine id, e.g. semgrep.")],
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+) -> None:
+    """Show what one engine is, how it is installed, and its official source."""
+    definition = engines.ENGINES_BY_ID.get(engine_id.strip().lower())
+    if definition is None:
+        console.print(
+            f"Unknown engine {engine_id!r}. Known: {', '.join(sorted(engines.ENGINES_BY_ID))}."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    detection = engines.detect(definition)
+    if format == "json":
+        console.print_json(
+            json.dumps(
+                {
+                    **definition.__dict__,
+                    "install_method": definition.install_method.value,
+                    "state": detection.to_dict(),
+                }
+            )
+        )
+    elif format == "table":
+        table = Table(title=definition.display_name, box=table_box())
+        table.add_column("Field", style="bold")
+        table.add_column("Value", overflow="fold")
+        table.add_row("Engine id", definition.engine_id)
+        table.add_row(
+            "Role", "scanner" if definition.is_scanner else "device bridge (not a scanner)"
+        )
+        table.add_row("Install method", definition.install_method.value)
+        table.add_row("Official source", definition.official_source)
+        table.add_row("Status", detection.status.value)
+        table.add_row("Version", detection.version or "-")
+        table.add_row("Path", detection.path or "-")
+        if definition.minimum_version:
+            table.add_row("Minimum version", definition.minimum_version)
+        if definition.notes:
+            table.add_row("Notes", definition.notes)
+        console.print(table)
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+    raise typer.Exit(ExitCode.OK)
+
+
+@app.command("setup")
+def setup_cmd(
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check", help="Report what is present and what is missing. Installs nothing."
+        ),
+    ] = False,
+    data_dir: DataDirOpt = None,
+) -> None:
+    """Check engine prerequisites. Installation is not implemented in this release.
+
+    ``--check`` is the only behaviour: this command never downloads, executes a
+    downloaded artifact, or changes the host. When installation arrives it will sit
+    behind explicit consent and a dry run (V2.1 section 9).
+    """
+    resolved = _data_dir(data_dir)
+    detections = _detections(resolved)
+    _remember_detections(resolved, detections)
+    _render_detections(detections, verbose=True)
+
+    missing = [d for d in detections if d.status is engines.EngineStatus.MISSING]
+    needs_config = [d for d in detections if d.status is engines.EngineStatus.NEEDS_CONFIGURATION]
+    console.print()
+    if missing or needs_config:
+        console.print(
+            f"Missing: {', '.join(d.engine_id for d in missing) or 'none'}. "
+            f"Needs an endpoint: {', '.join(d.engine_id for d in needs_config) or 'none'}."
+        )
+        console.print(
+            "Install each from its official source (see `securion engines info <engine>`). "
+            "SecuriON does not download or bundle third-party engines.",
+            style="dim",
+        )
+    else:
+        console.print("Every engine is present.")
+
+    console.print(
+        "[dim]`securion setup` installs nothing in this release; only --check is available.[/dim]"
+    )
+
+    unimplemented = not check
+    if unimplemented:
+        console.print(
+            "Installing engines is NOT IMPLEMENTED. This release detects and explains; "
+            "it does not install."
+        )
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
+    raise typer.Exit(ExitCode.MISSING_DEPENDENCY if missing else ExitCode.OK)
 
 
 # -- assessment commands (not implemented in Phase 1) -----------------------
