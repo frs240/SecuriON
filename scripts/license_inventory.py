@@ -37,6 +37,10 @@ RUNTIME = [
 ]
 DEV = ["pytest", "ruff", "build", "hatchling"]
 
+#: The optional `pdf` extra and what it brings. Listed separately: a user who installs
+#: without the extra does not have them on disk.
+PDF_EXTRA = ["fpdf2", "defusedxml", "fonttools", "Pillow"]
+
 #: Engines are separate processes with their own licences; SecuriON bundles none of
 #: them. Listed so the report does not imply they are part of the package.
 ENGINES = [
@@ -94,6 +98,8 @@ def build() -> str:
         add(name, "runtime")
     for name in DEV:
         add(name, "development")
+    for name in PDF_EXTRA:
+        add(name, "pdf extra")
 
     lines = [
         "# Third-party licences",

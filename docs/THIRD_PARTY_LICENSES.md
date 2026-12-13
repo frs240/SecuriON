@@ -26,6 +26,10 @@ SecuriON itself is MIT licensed (see `LICENSE`).
 | ruff | 0.17.7 | development | MIT | License-Expression |
 | build | 1.6.1 | development | MIT | License-Expression |
 | hatchling | 1.33.0 | development | MIT | License-Expression |
+| fpdf2 | 2.9.0 | pdf extra | LGPL-3.0-only | License-Expression |
+| defusedxml | 0.7.1 | pdf extra | Python Software Foundation License | Classifier |
+| fonttools | 4.69.1 | pdf extra | MIT | License field |
+| Pillow | 13.0.0 | pdf extra | MIT-CMU | License-Expression |
 
 ## External engines
 
@@ -39,6 +43,19 @@ licences and obligations are the user's with respect to their own installation.
 | Semgrep | LGPL-2.1 (OSS CLI) | Separate CLI; invoked, not bundled |
 | pip-audit | Apache-2.0 | Separate CLI; invoked, not bundled |
 | Android SDK platform tools (adb, aapt2) | Android SDK Terms | Not bundled |
+
+## Note on the PDF extra
+
+`fpdf2` is **LGPL-3.0-only**, unlike every other dependency here, which is
+permissive. It is an optional extra (`pip install "securion-cli[pdf]"`) and is not a
+dependency of the default install.
+
+SecuriON imports it as a library and does not modify or redistribute it, which is the
+case LGPL permits without imposing its terms on SecuriON's own code. A distributor who
+bundles it must carry its licence and offer the corresponding source; PyPI and pip do
+that already by resolving it as a separate package. If that is unwelcome for a
+particular distribution, install without the extra and export HTML or JSON instead —
+every report is available in a permissive path.
 
 ## Rules
 

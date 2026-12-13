@@ -7,7 +7,9 @@ name = "securion-cli"
 version = "0.2.0"
 description = "Unified Web & Android Application Security Assessment CLI"
 readme = "README.md"
-license = { file = "LICENSE" }
+# PEP 639 form: an SPDX expression plus the licence file, which is what PyPI shows.
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "SecuriON contributors" }]
 keywords = ["security", "cli", "sast", "dast", "android", "owasp"]
@@ -15,7 +17,6 @@ classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
@@ -48,7 +49,10 @@ dev = [
 securion = "securion.main:app"
 
 [project.urls]
-Homepage = "https://github.com/example/securion"
+# Placeholder until the owner sets the real repository. A fake URL published to PyPI
+# would be an actual broken link, so it is flagged here rather than guessed.
+Homepage = "https://github.com/OWNER/REPOSITORY"
+Issues = "https://github.com/OWNER/REPOSITORY/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/securion"]
