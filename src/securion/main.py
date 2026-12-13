@@ -571,6 +571,10 @@ def setup_cmd(
         bool,
         typer.Option("--check", help="Report what is present and what is missing."),
     ] = False,
+    all_engines: Annotated[
+        bool,
+        typer.Option("--all", help="Walk every missing engine (installs pip engines only)."),
+    ] = False,
     yes: Annotated[
         bool,
         typer.Option("--yes", help="Give consent to install the named engine."),
@@ -602,6 +606,10 @@ def setup_cmd(
             yes=yes,
             dry_run=dry_run,
         )
+        return
+
+    if all_engines:
+        _setup_all(resolved, yes=yes, dry_run=dry_run)
         return
 
     detections = _detections(resolved)
@@ -678,6 +686,110 @@ def _setup_one_engine(engine_id: str, data_dir: Path, *, yes: bool, dry_run: boo
         if outcome.status is engines.EngineStatus.MISSING
         else ExitCode.ENGINE_ERROR
     )
+
+
+def _setup_all(data_dir: Path, *, yes: bool, dry_run: bool) -> None:
+    """Walk every engine, installing only what this release can install safely.
+
+    Engines without a pip route are reported with their official source rather than
+    skipped silently: "nothing happened" and "you must do this yourself" are different
+    facts, and only one of them is true for each engine.
+    """
+    from securion.engines import install as install_service
+
+    detections = _detections(data_dir)
+    installable: list[engines.EngineDefinition] = []
+    manual: list[engines.EngineDefinition] = []
+
+    for detection in detections:
+        definition = engines.ENGINES_BY_ID[detection.engine_id]
+        if detection.status is engines.EngineStatus.AVAILABLE:
+            console.print(f"  {definition.engine_id:12} already available (reused)")
+            continue
+        if definition.install_method is engines.InstallMethod.PIP:
+            installable.append(definition)
+        else:
+            manual.append(definition)
+
+    for definition in manual:
+        console.print(
+            f"  {definition.engine_id:12} not installable here; official source: "
+            f"{definition.official_source}"
+        )
+
+    if not installable:
+        console.print("\nNothing to install through pip; nothing was installed.")
+        raise typer.Exit(ExitCode.OK if not manual else ExitCode.MISSING_DEPENDENCY)
+
+    plans = [
+        install_service.build_pip_plan(definition, python_executable=sys.executable)
+        for definition in installable
+    ]
+
+    if not yes or dry_run:
+        console.print("\nWould install through pip:")
+        for plan in plans:
+            console.print(f"  {plan.engine_id:12} {' '.join(plan.argv)}")
+        console.print(
+            "\nNothing was installed. Re-run with --yes to proceed.",
+            style="dim",
+        )
+        raise typer.Exit(ExitCode.OK if dry_run else ExitCode.MISSING_DEPENDENCY)
+
+    failed = False
+    for definition in installable:
+        outcome = install_service.install(
+            definition,
+            detection=engines.detect(definition),
+            confirmed=True,
+            verify=lambda definition=definition: engines.detect(definition),
+        )
+        console.print(f"  {definition.engine_id:12} {outcome.detail}")
+        if outcome.succeeded:
+            _remember_detections(data_dir, [engines.detect(definition)])
+        else:
+            failed = True
+
+    raise typer.Exit(ExitCode.ENGINE_ERROR if failed else ExitCode.OK)
+
+
+@app.command("update")
+def update_cmd(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the command; change nothing.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Give consent to update SecuriON.")] = False,
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+) -> None:
+    """Update SecuriON itself.
+
+    Engines are not updated by this command. V2.1 section 3 requires a separately
+    approved option for that, and there is none yet — so there is no flag that looks
+    like it does and quietly does not.
+    """
+    argv = [sys.executable, "-m", "pip", "install", "--upgrade", "securion-cli"]
+    payload = {
+        "package": "securion-cli",
+        "scope": "securion-only",
+        "action": "noop" if (dry_run or not yes) else "executed",
+        "command": argv,
+        "engines_updated": [],
+    }
+
+    if format == "json":
+        console.print_json(json.dumps(payload))
+    elif format == "table":
+        console.print("Update SecuriON only: " + " ".join(argv))
+        console.print("[dim]Engine updates need separate approval and are not implemented.[/dim]")
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if dry_run or not yes:
+        if format != "json":
+            console.print("Nothing was updated. Re-run with --yes to proceed.", style="dim")
+        raise typer.Exit(ExitCode.OK)
+    raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
 
 
 # -- assessment commands (not implemented in Phase 1) -----------------------
