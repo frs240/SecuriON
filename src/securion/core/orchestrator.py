@@ -86,6 +86,7 @@ class Orchestrator:
         *,
         adapter_ids: list[str] | None = None,
         required_capabilities: set[str] | None = None,
+        adapter_options: dict[str, dict[str, object]] | None = None,
     ) -> AdapterPlan:
         """Decide which adapters to run. Unavailable engines are listed as skipped,
         never silently dropped."""
@@ -93,10 +94,15 @@ class Orchestrator:
         candidates = (
             adapter_ids if adapter_ids is not None else self.registry.for_target_type(target_type)
         )
+        adapter_options = adapter_options or {}
 
         for adapter_id in candidates:
             try:
                 adapter = self.registry.instantiate(adapter_id)
+                # An adapter whose endpoint is configurable must be pointed at the
+                # right one before its availability is checked, or the check races a
+                # default that is not in use.
+                self._apply_adapter_options(adapter, adapter_options.get(adapter_id))
             except Exception as exc:
                 plan.skipped[adapter_id] = f"could not load: {type(exc).__name__}: {exc}"
                 continue
@@ -117,6 +123,20 @@ class Orchestrator:
             plan.selected.append(adapter_id)
         return plan
 
+    @staticmethod
+    def _apply_adapter_options(adapter: Adapter, options: dict[str, object] | None) -> None:
+        """Point an adapter at a configured endpoint before its availability check.
+
+        Only attributes the adapter actually exposes are set, so a typo cannot write
+        a stray attribute and an adapter without configurable endpoints is untouched.
+        """
+        if not options:
+            return
+        if "base_url" in options and hasattr(adapter, "base_url"):
+            adapter.base_url = str(options["base_url"]).rstrip("/")
+        if "api_key" in options and hasattr(adapter, "api_key"):
+            adapter.api_key = str(options["api_key"])
+
     # -- execution ---------------------------------------------------------
 
     def run_web_scan(
@@ -130,6 +150,7 @@ class Orchestrator:
         raw_root: Path | None = None,
         scan_id: str | None = None,
         assess_tls: bool = False,
+        adapter_options: dict[str, dict[str, object]] | None = None,
     ) -> OrchestrationResult:
         """Assess a running web application.
 
@@ -161,7 +182,7 @@ class Orchestrator:
             if adapter_ids is not None
             else [a for a in self.registry.for_target_type("web") if a != "pip-audit"]
         )
-        plan = self.plan("web", adapter_ids=web_ids)
+        plan = self.plan("web", adapter_ids=web_ids, adapter_options=adapter_options)
         for adapter_id, reason in sorted(plan.skipped.items()):
             result.tool_runs.append(
                 ToolRun(
@@ -192,6 +213,7 @@ class Orchestrator:
                 client=client,
                 raw_root=raw_root,
                 result=result,
+                extra_options=(adapter_options or {}).get(adapter_id),
             )
 
         if assess_tls:
@@ -212,16 +234,23 @@ class Orchestrator:
         client: Any,
         raw_root: Path | None,
         result: OrchestrationResult,
+        extra_options: dict[str, object] | None = None,
     ) -> None:
         adapter: Adapter = self.registry.instantiate(adapter_id)
+        # The options must be applied to the instance that actually runs, not only to
+        # the one planning checked: a second instance left at the default endpoint
+        # would scan against the wrong host.
+        self._apply_adapter_options(adapter, extra_options)
         availability = adapter.check_availability()
         started = datetime.now(UTC)
         raw_dir = (raw_root / adapter_id) if raw_root else None
 
+        request: dict[str, object] = {"url": url, "client": client, "raw_dir": raw_dir}
+        if extra_options:
+            request.update(extra_options)
+
         try:
-            outcome: AdapterResult = adapter.execute(
-                {"url": url, "client": client, "raw_dir": raw_dir}
-            )
+            outcome: AdapterResult = adapter.execute(request)
         except Exception as exc:
             outcome = AdapterResult.error("ADAPTER_CRASHED", f"{type(exc).__name__}: {exc}")
             logger.exception("web adapter %s raised", adapter_id)

@@ -264,22 +264,27 @@ anything dangerous to run behind it, which is the safer order. The gap — `stan
 does not yet run active tests — is stated in `docs/PHASE3_NOTES.md` section 5 rather
 than papered over by relabelling passive checks as active.
 
-## ADR-022: ZAP is not integrated in Phase 3
+## ADR-022: ZAP is integrated as a passive, opt-in adapter
 
-Status: **Accepted**.
+Status: **Accepted**. Superseded in part by PO: the adapter now exists and is verified.
 
-**Decision.** The OWASP ZAP adapter is not written, even though the implementation
-plan places it in Phase 3.
+**Decision.** `securion.adapters.zap` runs a **passive** scan through a running ZAP
+daemon, selected with `--adapters zap` and pointed at the daemon with `--zap-url`.
+The active scanner is never enabled by this adapter.
 
-**Context.** ZAP is not installed in this environment. `AGENTS.md` requires that a
-feature be executed and verified before it is claimed to work, and forbids claiming
-partial support. An unverifiable adapter would either ship untested or force a claim
-the project has explicitly ruled out.
+**Context.** An earlier decision deferred ZAP because it could not be verified here.
+ZAP 2.17.1 was then downloaded and run on Java 21, which made end-to-end verification
+possible — and it immediately exposed four defects a written-from-memory adapter would
+have shipped: `setContextInScope` needs `booleanInScope`, context creation is not
+idempotent, passive scanning is asynchronous, and `risk` arrives as a word with
+`riskcode` empty.
 
-**Consequences.** Phase 3 ships SecuriON-owned passive checks only, which *are*
-verified against a live server. The ZAP adapter lands when it can be run end-to-end,
-using the same `Adapter` contract Semgrep already follows. The plan's Phase 3 scope is
-therefore partially delivered, and `docs/PHASE3_NOTES.md` says so plainly.
+**Consequences.** ZAP findings are real alerts from a real engine, normalized into the
+same model as every other adapter. The active scanner stays off: it sends payloads and
+changes server state, and enabling it belongs to Phase 3's bounded active-testing work,
+not to a passive adapter. ZAP's own traffic cannot be intercepted by SecuriON's client,
+so scope is enforced by checking the seed URL first and by loading a ZAP context that
+keeps the crawl on-site — that limit is stated in `docs/PHASE3_NOTES.md`.
 
 ## ADR-023: Android manifest analysis is built in, not delegated to MobSF
 

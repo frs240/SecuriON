@@ -206,6 +206,16 @@ class HttpClient:
     def requests_made(self) -> int:
         return self._gate.requests_made
 
+    @property
+    def gate(self) -> PolicyGate:
+        """The policy gate this client is bound to.
+
+        Exposed so an adapter whose engine makes its own requests (ZAP) can apply the
+        same scope rules to what it asks the engine to do, instead of a second,
+        weaker check.
+        """
+        return self._gate
+
     def cancel(self) -> None:
         self._cancelled.set()
 

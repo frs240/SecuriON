@@ -238,12 +238,33 @@ class TestWebScanFindings:
     def test_checks_that_ran_are_reported_distinctly_from_findings(
         self, http_server: LocalServer, tmp_path: Path
     ) -> None:
-        result = self._scan(http_server, tmp_path, {})
+        """Executed-and-clean must not be confused with never-run.
+
+        This scan selects the built-in passive adapter explicitly, so exactly one
+        engine ran. ZAP is registered for web targets but is not selected here, and an
+        unselected adapter must not appear as a check at all.
+        """
+        result = self._scan(http_server, tmp_path, {}, **{"--adapters": "securion-web-passive"})
         payload = json.loads(result.stdout)
         tests = payload["scan"]["tests"]
-        # Checks executed and clean must not be confused with checks never run.
         assert tests["executed"] >= 1
         assert tests["not_run"] == 0
+
+    def test_an_unavailable_selected_engine_is_reported_as_not_run(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        """Selecting ZAP with no daemon running is a NOT RUN, never a silent pass."""
+        result = self._scan(
+            http_server,
+            tmp_path,
+            {},
+            **{"--adapters": "zap", "--zap-url": "http://127.0.0.1:1"},
+        )
+        payload = json.loads(result.stdout)
+        runs = {r["adapter_id"]: r for r in payload["tool_runs"]}
+        assert runs["zap"]["status"] == "not_run"
+        assert payload["scan"]["tests"]["not_run"] >= 1
+        assert any("zap" in limit.lower() for limit in payload["scan"]["limitations"])
 
     def test_scan_is_persisted_and_exportable(
         self, http_server: LocalServer, tmp_path: Path

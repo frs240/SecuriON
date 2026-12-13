@@ -121,4 +121,5 @@ _ADAPTER_LOADERS: tuple[Callable[[], type[Adapter] | None], ...] = (
     _load("securion.adapters.android_manifest", "AndroidManifestAdapter"),
     _load("securion.adapters.android_source", "AndroidSourceAdapter"),
     _load("securion.adapters.mobsf", "MobsfAdapter"),
+    _load("securion.adapters.zap", "ZapAdapter"),
 )

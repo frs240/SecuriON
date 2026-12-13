@@ -376,11 +376,24 @@ class TestDoctorReflectsTheRealAdapters:
             "pip-audit",
             "securion-android-manifest",
             "securion-android-source",
+            "securion-web-passive",
             "mobsf",
+            "zap",
         ):
             assert by_id[adapter_id]["implemented"] is True, adapter_id
-        # ZAP is still ahead of us and must not claim otherwise.
-        assert by_id["zap"]["implemented"] is False
+
+    def test_doctor_lists_each_engine_once(self, tmp_path: Path) -> None:
+        """An adapter that is registered must not also appear as a planned tool.
+
+        ZAP appeared twice — once from the registry and once from the planned list —
+        reporting both NOT AVAILABLE and NOT IMPLEMENTED for the same engine.
+        """
+        import json as _json
+
+        result = runner.invoke(app, ["doctor", "--data-dir", str(tmp_path), "--format", "json"])
+        payload = _json.loads(result.stdout)
+        ids = [a["adapter_id"] for a in payload["adapters"]]
+        assert len(ids) == len(set(ids)), ids
 
     def test_mobsf_availability_reports_a_reason_when_no_server_runs(self, tmp_path: Path) -> None:
         """MobSF needs a server; when one is not running, doctor says why."""

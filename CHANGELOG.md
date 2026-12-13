@@ -6,6 +6,33 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — Phase 3 completed: OWASP ZAP adapter
+
+- `securion.adapters.zap`: passive web assessment through a running ZAP daemon,
+  selected with `--adapters zap` and pointed at it with `--zap-url`. ZAP's alerts are
+  normalized into the same finding model as every other engine, and its raw alert JSON
+  is kept for traceability.
+- Verified end-to-end against ZAP 2.17.1 on Java 21: four real alerts (missing CSP,
+  missing anti-clickjacking header, missing `X-Content-Type-Options`, server version
+  disclosure) with correct severities, and `NOT RUN` for a target the scope forbids.
+- The active scanner is never enabled by this adapter: it sends payloads and changes
+  server state, which belongs to the bounded active-testing work.
+
+### Fixed
+
+- ZAP `setContextInScope` needs `booleanInScope`; without it ZAP answers 400 and a scan
+  would run unscoped — the failure the call exists to prevent.
+- Context creation is now idempotent: a second scan hit `400 already_exists`, so the
+  adapter checks `contextList` first.
+- Passive scanning is asynchronous. Reading alerts immediately after `accessUrl`
+  returned zero findings for a target ZAP had raised five against; the adapter now
+  waits on `recordsToScan`, bounded by `scan_timeout`.
+- ZAP sends `risk` as a word with `riskcode` empty, so mapping only the numeric field
+  left every finding `severity: unknown`. Both spellings are accepted now.
+- An adapter configured with `--zap-url` was pointed at that endpoint for *planning*
+  while a fresh instance on the default port did the *running*, so the scan reported
+  "not reachable" against a daemon that was up.
+
 ### Added — Phase 4: Android APK static analysis
 
 - Built-in parser for Android's compiled binary XML (`AndroidManifest.xml`), so a

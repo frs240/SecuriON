@@ -11,10 +11,11 @@ handling, validation state, and HTML/JSON reporting.
 >
 > **Implemented:** source-code assessment (Semgrep 1.189.0, built-in secret scanner,
 > pip-audit 2.10.1), passive web assessment with scope enforcement and TLS
-> inspection, Android APK static analysis (built-in binary-manifest parser), Android
-> Java/Kotlin source analysis, and an optional MobSF adapter.
-> **Not implemented:** OWASP ZAP, active/bounded web tests, Android runtime testing
-> (Phase 5). Those commands still exit `3` with `NOT IMPLEMENTED`; nothing is simulated.
+> inspection, an optional OWASP ZAP adapter (2.17.1, verified end-to-end), Android APK
+> static analysis (built-in binary-manifest parser), Android Java/Kotlin source
+> analysis, and an optional MobSF adapter.
+> **Not implemented:** ZAP's *active* scanner, bounded active web tests, Android runtime
+> testing (Phase 5). Those still exit `3` with `NOT IMPLEMENTED`; nothing is simulated.
 
 ## Install
 
@@ -36,8 +37,9 @@ Optional engines (detected by `securion doctor`; never downloaded for you):
 python -m pip install semgrep pip-audit
 ```
 
-MobSF is optional too, and is a **server**, not a package SecuriON installs: run it
-separately and pass `--mobsf` to `mobile scan`.
+MobSF and OWASP ZAP are optional too, and both are **servers**, not packages SecuriON
+installs: run them separately, then pass `--mobsf` to `mobile scan` or
+`--adapters zap --zap-url ...` to `web scan`.
 
 ## Quickstart
 
@@ -128,6 +130,9 @@ securion web scan --url http://127.0.0.1:8000 --scope ./scope.yaml --source ./we
 | `--confirm-authorized` | Required for `standard`; never bypasses scope |
 | `--tls` | Also assess TLS (https targets) |
 | `--source DIR` | Also run SAST over the app's repository |
+| `--adapters IDS` | Which engines to run, e.g. `securion-web-passive,zap` |
+| `--zap-url URL` | Base URL of a running ZAP daemon (default `http://127.0.0.1:8080`) |
+| `--zap-api-key KEY` | ZAP API key, if the daemon requires one |
 | `--format` | `table` (default) or `json` |
 
 What it checks, passively — it sends GET requests and changes no state:
@@ -150,6 +155,22 @@ does not consume budget.
 TLS verification is never disabled for client traffic. The TLS probe reads a
 certificate a verifying client would reject using a separate, narrowly scoped context,
 and reports `verified=False` with OpenSSL's own reason rather than claiming success.
+
+### OWASP ZAP (optional)
+
+```bash
+securion web scan --url http://127.0.0.1:8000 --scope ./scope.yaml \
+    --adapters zap --zap-url http://127.0.0.1:8080
+```
+
+ZAP is a separate **daemon**, not a package SecuriON installs. The adapter runs a
+**passive** scan: it fetches the seed URL through ZAP and reads the alerts ZAP raises.
+The active scanner is never enabled — it sends payloads and changes server state.
+
+Scope is enforced in two places, because ZAP makes its own requests and SecuriON's
+client cannot intercept them: the seed URL is checked by the policy gate before ZAP
+sees it, and a ZAP context is loaded so the crawl stays on-site. A daemon that is not
+running is a recorded `NOT RUN`, never a silent pass.
 
 An engine or probe that could not run is reported `NOT RUN` with the reason, never as
 a pass. A scan in which nothing ran exits `4`, not `0`.

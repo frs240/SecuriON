@@ -34,6 +34,10 @@ class WebScanOptions:
     #: Run the TLS probe. Only meaningful for an https target; recorded as NOT_RUN
     #: (never as a pass) when it cannot complete.
     tls: bool = False
+    #: Base URL of a running ZAP daemon, when the ZAP adapter is selected.
+    zap_url: str | None = None
+    #: ZAP API key, if the daemon requires one.
+    zap_api_key: str | None = None
 
 
 ALLOWED_PROFILES = (Profile.PASSIVE, Profile.STANDARD)
@@ -98,6 +102,19 @@ def execute(
 
     pending_raw = data_dir / "reports" / "__pending_raw__"
     orchestrator = Orchestrator()
+    # Adapter-specific settings travel with the request rather than being read from
+    # global state, so two adapters never share an endpoint by accident.
+    adapter_options: dict[str, dict[str, object]] = {}
+    if options.zap_url or options.zap_api_key:
+        adapter_options["zap"] = {
+            k: v
+            for k, v in (
+                ("base_url", options.zap_url),
+                ("api_key", options.zap_api_key),
+            )
+            if v
+        }
+
     result = orchestrator.run_web_scan(
         url=options.url,
         client=client,
@@ -106,6 +123,7 @@ def execute(
         adapter_ids=list(options.adapters) or None,
         raw_root=pending_raw,
         assess_tls=options.tls,
+        adapter_options=adapter_options,
     )
 
     report_dir = data_dir / "reports" / result.scan.scan_id

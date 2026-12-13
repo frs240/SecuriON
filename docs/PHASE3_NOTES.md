@@ -82,25 +82,73 @@ is now charged in exactly one place (`check_url`).
    carefully in any security audit of SecuriON itself.
 5. **The audit log records URLs and statuses, not headers.** Body and header values are
    never persisted, so reproducing a finding from the log needs a re-run.
-6. **No ZAP adapter.** `IMPLEMENTATION_PLAN.md` lists ZAP for Phase 3. It is not
-   integrated: ZAP is not installed here, so an adapter could be written but not
-   verified end-to-end, and the project rule is not to claim an integration works
-   without executing it. The passive checks above are SecuriON-owned and verified.
+6. **The ZAP adapter is passive only.** `--adapters zap` runs a passive scan through
+   a running daemon; the active scanner is never enabled by this adapter. ZAP was
+   downloaded and run here (2.17.1 on Java 21) and the adapter was verified against it
+   end-to-end — see section 4a. The active scanner needs the bounded authorized work
+   that Phase 3's remaining scope covers.
+7. **ZAP scope is enforced by URL + context, not by intercepting ZAP's traffic.** ZAP
+   makes its own requests, so the seed URL is gate-checked first and a context is
+   loaded into ZAP to keep it on-site. A redirect ZAP follows is not individually
+   re-authorized the way SecuriON's own client does; the context is the boundary.
 
 ## 6. Decisions recorded
 
 | Item | Decision | Reason |
 |---|---|---|
-| ZAP | Not integrated yet | Cannot be verified in this environment; shipping an unverified adapter would violate the project's own rule |
+| ZAP | Passive adapter, opt-in via `--adapters zap` | Verified end-to-end against a real daemon; active scanning deferred because it needs bounded authorization work, not because it is unverifiable |
 | CORS wildcard | `informational` / `needs_review` | Wildcard is context-dependent; the blueprint says not to equate it with exploitability |
 | Non-session cookies | Not judged | A theme cookie carries no authority; flagging it buries the session findings |
 | TLS verification | Never disabled for client traffic | AGENTS.md; the probe uses a separate, function-scoped context |
 | Audit log contents | Method, URL, status, timing | Header values may be credentials and must never be exported |
 
+## 4a. ZAP adapter, verified against a real daemon
+
+ZAP 2.17.1 was downloaded from the official release, run as a daemon on Java 21, and
+the adapter was driven against it. The output below is real, not a shape written from
+memory:
+
+```text
+securion web scan --url http://127.0.0.1:8091/ --scope scope.yaml \
+    --adapters zap --zap-url http://127.0.0.1:8090 --format json
+
+status: completed | findings: 4
+  low      zap.10021  X-Content-Type-Options Header Missing
+  low      zap.10036  Server Leaks Version Information via "Server" HTTP Response Header
+  medium   zap.10020  Missing Anti-clickjacking Header
+  medium   zap.10038  Content Security Policy (CSP) Header Not Set
+tools: {'web-client': 'securion', 'zap': '2.17.1'}
+```
+
+Against a target the scope forbids, the adapter returns `NOT RUN` before ZAP is asked
+to do anything:
+
+```text
+status: not_run
+message: target refused by scope policy: port 8091 is not in the authorized port list
+findings: 0
+```
+
+### Bugs the real daemon found
+
+Four defects only a live ZAP exposed, each now regression-tested:
+
+1. **`setContextInScope` needs `booleanInScope`.** Without it ZAP answers 400 and the
+   scan would have run unscoped — the exact failure the call exists to prevent.
+2. **Context creation is not idempotent.** A second scan hit `400 already_exists`; the
+   adapter now checks `contextList` first.
+3. **Passive scanning is asynchronous.** Reading alerts right after `accessUrl` returned
+   zero findings for a target ZAP had already raised five against. The adapter now waits
+   on `recordsToScan`, bounded by `scan_timeout`.
+4. **ZAP sends `risk` as a word, with `riskcode` empty.** Mapping only the numeric field
+   left every finding `severity: unknown`. Both spellings are now accepted.
+
+And one in the orchestrator, not ZAP: `--zap-url` was applied to the adapter instance
+used for *planning* while a fresh instance, on the default port, did the *running*.
+The scan reported "not reachable" against a daemon that was up.
+
 ## 7. Next phase
 
-Phase 4 (Android static analysis via MobSF) per `IMPLEMENTATION_PLAN.md`, or the
-remaining Phase 3 work (bounded active tests with test accounts) — whichever the
-project owner prefers. Phase 4 is blocked on MobSF availability in this environment;
-if it is absent, the adapter and its tests can be written against recorded output, but
-the end-to-end claim will have to wait.
+Phase 5 (Android runtime via ADB) remains, and Phase 3's active-scanning work. ZAP's
+active scanner is deliberately not enabled here: it sends payloads and needs the
+bounded authorization and request-budget design that Phase 3's remaining scope covers.

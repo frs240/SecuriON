@@ -388,6 +388,20 @@ def web_scan(
             help="Also assess TLS (https targets). Recorded NOT RUN when the probe fails.",
         ),
     ] = False,
+    zap_url: Annotated[
+        str | None,
+        typer.Option(
+            "--zap-url",
+            help="Base URL of a running ZAP daemon, for the 'zap' adapter.",
+        ),
+    ] = None,
+    zap_api_key: Annotated[
+        str | None,
+        typer.Option(
+            "--zap-api-key",
+            help="ZAP API key, if the daemon requires one.",
+        ),
+    ] = None,
     data_dir: DataDirOpt = None,
     format: FormatOpt = "table",
 ) -> None:
@@ -412,6 +426,8 @@ def web_scan(
         confirm_authorized=confirm_authorized,
         adapters=tuple(_split_csv(adapters)),
         tls=tls,
+        zap_url=zap_url,
+        zap_api_key=zap_api_key,
     )
 
     try:

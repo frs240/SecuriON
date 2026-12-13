@@ -118,14 +118,13 @@ def _adapter_status(
     )
 
 
-#: Engines that are not adapters yet. Shipped adapters are enumerated from the
-#: registry instead, so this list can never drift from reality — MobSF was removed
-#: from it when its adapter landed.
+#: Tools that are not adapters. Shipped adapters are enumerated from the registry
+#: instead, so this list can never drift from reality — MobSF and ZAP were removed
+#: from it as their adapters landed.
 PLANNED_ADAPTERS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
-    ("zap", "OWASP ZAP", "Phase 3", ("zap.sh", "zap.bat", "zap.exe")),
     ("adb", "Android Debug Bridge", "Phase 5", ("adb", "adb.exe")),
     ("jadx", "JADX", "Phase 4", ("jadx", "jadx.bat")),
-    ("java", "Java runtime", "Phase 3/4", ("java", "java.exe")),
+    ("java", "Java runtime", "ZAP/MobSF", ("java", "java.exe")),
 )
 
 
