@@ -57,6 +57,9 @@ markers = [
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+# Evaluation fixtures are deliberately insecure: they exist to be detected, and
+# rewriting them to satisfy the linter would change what they test.
+extend-exclude = ["tests/fixtures/evaluation"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
@@ -64,3 +67,4 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+

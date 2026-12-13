@@ -6,6 +6,83 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a missing engine reported the wrong exit code
+
+A scan where nothing ran because an engine was absent exited `4` (`ENGINE_ERROR`),
+which tells the user to look for a bug. The documented contract reserves `3`
+(`MISSING_DEPENDENCY`) for exactly this and `4` for an engine that ran and failed.
+`_scan_exit_code` now derives the code from the recorded tool runs: findings → `1`,
+completed → `0`, cancelled → `5`, every run `NOT_RUN` → `3`, anything else → `4`.
+Verified against a fresh install with Semgrep absent: exit `3`, run recorded
+`semgrep not_run`. The test that had pinned the wrong value was corrected.
+
+### Fixed — packaging: installed builds were broken
+
+Three faults meant every path except an editable checkout produced a SecuriON that
+could not run or could not scan. All were found by building a wheel and installing it
+into an empty virtual environment, then running it:
+
+- **`.gitignore` ignored the redaction module.** The pattern `evidence/` was unanchored,
+  so it matched `src/securion/evidence/`. The module was never committed: a fresh clone
+  had no `securion.evidence`, and `securion --version` failed with
+  `ModuleNotFoundError`. Runtime data directories are now anchored (`/evidence/`).
+- **The Semgrep rule packs were not in the wheel.** They lived at the repository root and
+  were resolved with `Path(__file__).parents[3] / "rules"`, which a wheel does not ship.
+  An installed SecuriON had no rule pack at all, so SAST would report `NOT_RUN` with
+  "rule pack not found" on every machine. Both packs now live inside the package
+  (`securion/rules/`) and are located with `importlib.resources`.
+- **Rule ids depended on the installation path.** With the pack inside the package,
+  Semgrep prefixed `check_id` with the package path and the strip took only the first
+  `securion.` occurrence, leaving
+  `securion.rules.python.securion.python.sql-injection.string-concat`. The rule id, and
+  so the fingerprint, changed per machine. It now takes the text after the last
+  `securion.`.
+
+Verified by installing the wheel into a clean venv with Semgrep and running real scans:
+3 findings with clean rule ids on the vulnerable fixture, and 13 on the Android fixture.
+
+### Added — `python -m securion`
+
+The package is runnable as a module, so the CLI works where the console-script
+directory is not on `PATH`. Four packaging tests now cover `-m`, the entry point, the
+rule packs' presence and their content.
+
+### Added — V2 audit and gap matrix
+
+- `docs/V1_IMPLEMENTATION_AUDIT.md`: what the code implements, with the file, test and
+  command behind every claim. It records the two planned substitutions (built-in secret
+  scanner for Gitleaks, pip-audit for OSV-Scanner) and the deferred ADB work.
+- `docs/V2_GAP_MATRIX.md`: every V2 Web, Android, provenance, coverage and Engine
+  Manager requirement mapped to its real status.
+
+### Added — Phase 6 (in progress): reporting and evaluation
+
+- **SARIF 2.1.0 export**: `securion report export SCAN_ID --format sarif`. Findings
+  carry their rule id, level, message, properties and a one-based region; a location
+  with no line number omits the region rather than inventing one. Rules are declared
+  once each in `tool.driver.rules`.
+- **Evaluation harness** (`securion.evaluation`): precision, recall, F1 and
+  false-positive rate per category against a labelled corpus. A metric with a zero
+  denominator is reported as `None`, never as 0 or 100%; the report carries the
+  corpus limitation with the numbers.
+- **Labelled corpus** at `tests/fixtures/evaluation/`: 12 vulnerable/fixed pairs
+  covering injection, insecure deserialization, cryptography, TLS, debug mode, path
+  traversal, XSS and three secret types. Labels are written by reading the fixture,
+  never by copying scanner output. `scripts/evaluate_corpus.py` runs it against the
+  real adapters.
+- **Scan comparison**: `securion report compare BASELINE CURRENT` shows what is new,
+  resolved, persisted and which severities moved. Identity is the finding
+  fingerprint. It exits `1` when something is new so it can gate a pipeline, and
+  refuses to compare against a scan that did not finish — its silences would read as
+  fixes.
+
+### Fixed — Phase 6
+
+- The generic-credential rule matched `PASSWORD = "..."` but not
+  `DATABASE_PASSWORD = "..."`: `\b` cannot sit between `_` and `P`. The evaluation
+  corpus caught this on its first run; the anchor now only rejects a keyword that
+  continues a longer word.
+
 ### Added — Phase 3 completed: OWASP ZAP adapter
 
 - `securion.adapters.zap`: passive web assessment through a running ZAP daemon,

@@ -21,12 +21,14 @@ env/
 .coverage
 htmlcov/
 
-# Local SecuriON runtime data — never commit scan results or evidence
-securion.db
-securion.db-*
-reports/
-evidence/
-data/
+# Local SecuriON runtime data — never commit scan results or evidence.
+# Anchored: an unanchored `evidence/` also matched src/securion/evidence/, which
+# silently kept the redaction module out of git and out of every wheel.
+/securion.db
+/securion.db-*
+/reports/
+/evidence/
+/data/
 *.log
 
 # Secrets

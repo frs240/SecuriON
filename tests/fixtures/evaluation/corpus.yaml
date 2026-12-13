@@ -1,0 +1,121 @@
+# Labelled evaluation corpus (QUALITY_AND_EVALUATION.md section 2).
+#
+# Every case is a vulnerable fixture paired with a fixed counterpart: the same
+# operation, done safely. Scoring both trees is what makes precision meaningful —
+# a rule that fires indiscriminately earns false positives instead of free recall.
+#
+# Labels are written by reading the fixture against `rules/` by hand. They are never
+# produced by running SecuriON: a scanner checked against its own output measures
+# nothing.
+#
+# Ground truth for each case:
+#   - fixture:   the file paths below, in this repository;
+#   - class:     the `category` shown here;
+#   - expected:  the rule ids a human expects on the vulnerable tree;
+#   - method:    `securion evaluate` over the fixture, matched by rule id;
+#   - limits:    a rule may fire on the fixed tree for a legitimate reason that is
+#                not a defect in the code; that is recorded as a false positive and
+#                investigated, not explained away.
+
+cases:
+  - id: python-sql-injection
+    category: injection
+    vulnerable: cases/sql-injection/vulnerable
+    fixed: cases/sql-injection/fixed
+    expected_rules:
+      - securion.python.sql-injection.string-concat
+    notes: Concatenated user id; the fixed tree binds it as a parameter.
+
+  - id: python-command-injection
+    category: injection
+    vulnerable: cases/command-injection/vulnerable
+    fixed: cases/command-injection/fixed
+    expected_rules:
+      - securion.python.command-injection.shell-true
+    notes: shell=True; the fixed tree passes an argument list.
+
+  - id: python-insecure-deserialization
+    category: insecure_deserialization
+    vulnerable: cases/insecure-deserialization/vulnerable
+    fixed: cases/insecure-deserialization/fixed
+    expected_rules:
+      - securion.python.insecure-deserialization.pickle
+    notes: pickle.loads; the fixed tree parses JSON instead.
+
+  - id: python-weak-hash
+    category: insecure_cryptography
+    vulnerable: cases/weak-hash/vulnerable
+    fixed: cases/weak-hash/fixed
+    expected_rules:
+      - securion.python.weak-crypto.md5-sha1
+    notes: MD5 digest; the fixed tree uses SHA-256.
+
+  - id: python-weak-random
+    category: insecure_cryptography
+    vulnerable: cases/weak-random/vulnerable
+    fixed: cases/weak-random/fixed
+    expected_rules:
+      - securion.python.weak-random.security
+    notes: random.randint for a session token; the fixed tree uses secrets.
+
+  - id: python-tls-verification-disabled
+    category: insecure_configuration
+    vulnerable: cases/tls-verification/vulnerable
+    fixed: cases/tls-verification/fixed
+    expected_rules:
+      - securion.python.tls-verification-disabled
+    notes: verify=False; the fixed tree leaves the trust store intact.
+
+  - id: python-debug-enabled
+    category: insecure_configuration
+    vulnerable: cases/debug-enabled/vulnerable
+    fixed: cases/debug-enabled/fixed
+    expected_rules:
+      - securion.python.debug-enabled
+    notes: debug=True; the fixed tree reads it from the environment.
+
+  - id: python-path-traversal
+    category: path_traversal
+    vulnerable: cases/path-traversal/vulnerable
+    fixed: cases/path-traversal/fixed
+    expected_rules:
+      - securion.python.path-traversal.open
+    notes: >-
+      Request filename joined onto a base directory; the fixed tree resolves it and
+      confines it with commonpath.
+
+  - id: python-xss-raw-html
+    category: xss
+    vulnerable: cases/xss/vulnerable
+    fixed: cases/xss/fixed
+    expected_rules:
+      - securion.python.xss.raw-html-response
+    notes: Markup() around request text; the fixed tree renders a template.
+
+  - id: secret-github-token
+    category: secrets
+    vulnerable: cases/github-token/vulnerable
+    fixed: cases/github-token/fixed
+    expected_rules:
+      - securion.secret.github-token
+    notes: >-
+      A synthetic token of the right shape, valid nowhere. The fixed tree reads the
+      value from the environment.
+
+  - id: secret-private-key
+    category: secrets
+    vulnerable: cases/private-key/vulnerable
+    fixed: cases/private-key/fixed
+    expected_rules:
+      - securion.secret.private-key
+    notes: >-
+      A PEM header with placeholder body lines; no real key material. The fixed tree
+      loads the key from outside the repository.
+
+  - id: secret-hardcoded-credential
+    category: secrets
+    vulnerable: cases/generic-credential/vulnerable
+    fixed: cases/generic-credential/fixed
+    expected_rules:
+      - securion.secret.generic-credential
+    notes: A literal password; the fixed tree reads it from the environment.

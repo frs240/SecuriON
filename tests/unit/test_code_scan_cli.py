@@ -13,13 +13,14 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from securion.adapters.semgrep import DEFAULT_RULE_PACK
 from securion.main import app
 
 runner = CliRunner()
 
 FAKE_SECRET = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 VULNERABLE = Path(__file__).resolve().parents[1] / "fixtures" / "codebase" / "vulnerable.py"
-RULE_PACK = Path(__file__).resolve().parents[2] / "rules" / "python" / "security.yaml"
+RULE_PACK = DEFAULT_RULE_PACK
 
 
 def make_project(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -320,8 +321,13 @@ class TestEngineFailuresAreVisible:
         assert runs["pip-audit"]["status"] == "not_run"
         assert any("consent" in limit.lower() for limit in payload["scan"]["limitations"])
 
-    def test_no_runnable_engine_exits_four_not_one(self, tmp_path: Path) -> None:
-        """Nothing ran, so there is no finding to gate on: this is not exit 1."""
+    def test_no_runnable_engine_exits_three_not_one(self, tmp_path: Path) -> None:
+        """Nothing ran because a dependency is absent: exit 3, not 1 and not 4.
+
+        The contract distinguishes "install something" (3) from "the engine ran and
+        failed" (4). A missing engine that reported 4 would send the user hunting for
+        a bug instead of a package name.
+        """
         root = make_project(tmp_path, {"requirements.txt": "Django==2.2.0\n"})
         result = run(
             [
@@ -335,7 +341,7 @@ class TestEngineFailuresAreVisible:
                 str(tmp_path),
             ]
         )
-        assert result.exit_code == 4, result.stdout
+        assert result.exit_code == 3, result.stdout
 
     def test_failed_scan_is_persisted_with_its_status(self, tmp_path: Path) -> None:
         root = make_project(tmp_path, {"requirements.txt": "Django==2.2.0\n"})

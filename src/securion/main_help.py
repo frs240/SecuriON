@@ -14,7 +14,7 @@ Interactive mode
     [0] Exit
   Outside a terminal, help is printed instead of prompting.
 
-Illustrative assessment commands (each reports NOT_IMPLEMENTED until its phase):
+Illustrative assessment commands (`mobile runtime` reports NOT_IMPLEMENTED):
   securion web scan --url https://staging.example.test --profile passive
   securion api scan --base-url https://api.staging.example.test --profile passive
   securion code scan --path ./repository --profile static
@@ -22,13 +22,18 @@ Illustrative assessment commands (each reports NOT_IMPLEMENTED until its phase):
   securion mobile source --path ./android-project --profile static
   securion mobile runtime --package com.example.app --device emulator-5554
 
-Available now (Phase 1)
+Available now
   securion doctor
   securion config validate --file ./securion.yaml
   securion scope validate --file ./authorized-scope.yaml
+  securion code scan --path DIR
+  securion web scan --url URL --scope FILE
+  securion mobile scan --apk FILE
+  securion mobile source --path DIR
   securion scan list
   securion report show SCAN_ID
-  securion report export SCAN_ID --format html|json
+  securion report export SCAN_ID --format html|json|sarif
+  securion report compare BASELINE_ID CURRENT_ID
   securion report demo
 
 Available commands

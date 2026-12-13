@@ -386,3 +386,75 @@ class TestReproducibility:
 
         assert len(stored) == 1
         assert stored[0].severity is Severity.HIGH
+
+
+class TestSarifExport:
+    """SARIF is exported from the same persisted result as every other format."""
+
+    def test_sarif_export_from_a_stored_scan(self, populated: reports.ScanResult) -> None:
+        import json as _json
+
+        filename, content = populated.export("sarif")
+        assert filename == "report.sarif"
+        document = _json.loads(content)
+        assert document["version"] == "2.1.0"
+
+    def test_sarif_carries_every_finding(self, populated: reports.ScanResult) -> None:
+        import json as _json
+
+        document = _json.loads(populated.export("sarif")[1])
+        assert len(document["runs"][0]["results"]) == len(populated.findings)
+
+    def test_sarif_locations_match_the_stored_code_locations(
+        self, populated: reports.ScanResult
+    ) -> None:
+        import json as _json
+
+        document = _json.loads(populated.export("sarif")[1])
+        results = document["runs"][0]["results"]
+        sql = next(r for r in results if r["ruleId"] == "python.sqlalchemy.raw")
+        physical = sql["locations"][0]["physicalLocation"]
+        assert physical["artifactLocation"]["uri"] == "src/controllers/user.py"
+        assert physical["region"]["startLine"] == 42
+        assert physical["region"]["startColumn"] == 18
+
+    def test_sarif_is_written_to_disk(self, tmp_path: Path) -> None:
+        result = reports.load(
+            tmp_path,
+            runner.invoke(app, ["report", "demo", "--data-dir", str(tmp_path)]).stdout.strip(),
+        )
+        assert result is not None
+        path = reports.export(result, "sarif")
+        assert path.name == "report.sarif"
+        assert path.exists()
+
+    def test_sarif_export_does_not_alter_stored_findings(
+        self, populated: reports.ScanResult
+    ) -> None:
+        before = [f.fingerprint for f in populated.findings]
+        populated.export("sarif")
+        after = [f.fingerprint for f in populated.findings]
+        assert before == after
+
+
+class TestSarifDocumentIsValid:
+    """A structural check against the SARIF 2.1.0 shape.
+
+    This is not a full JSON-schema validation, but it asserts the parts a consumer
+    reads: version, a run array, a tool driver with a name and version, and results
+    whose ruleId appears in the declared rules.
+    """
+
+    def test_structure(self, populated: reports.ScanResult) -> None:
+        import json as _json
+
+        document = _json.loads(populated.export("sarif")[1])
+        assert document["version"] == "2.1.0"
+        run = document["runs"][0]
+        assert run["tool"]["driver"]["name"]
+        assert run["tool"]["driver"]["version"]
+        declared = {rule["id"] for rule in run["tool"]["driver"].get("rules", [])}
+        for result in run["results"]:
+            assert result["ruleId"] in declared, result["ruleId"]
+            assert result["level"] in {"none", "note", "warning", "error"}
+            assert result["message"]["text"]

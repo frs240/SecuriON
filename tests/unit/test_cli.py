@@ -53,6 +53,50 @@ class TestBasicCommands:
         assert result.exit_code == 2
 
 
+class TestPackaging:
+    """V2.1 §2: the package must be usable once installed, not just from a checkout."""
+
+    def test_module_is_runnable_with_python_dash_m(self) -> None:
+        import subprocess
+        import sys
+
+        completed = subprocess.run(
+            [sys.executable, "-m", "securion", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+        assert completed.returncode == 0, completed.stderr
+        assert "securion" in completed.stdout.lower()
+
+    def test_console_script_target_resolves(self) -> None:
+        """`[project.scripts] securion = "securion.main:app"` must import."""
+        from importlib import import_module
+
+        module = import_module("securion.main")
+        assert hasattr(module, "app")
+
+    def test_rule_packs_ship_inside_the_package(self) -> None:
+        """A wheel contains only the package directory; a rule pack outside it is lost,
+        and SAST would report NOT_RUN with "rule pack not found" on every install."""
+        from securion.adapters.android_source import DEFAULT_RULE_PACK as android_pack
+        from securion.adapters.semgrep import DEFAULT_RULE_PACK as python_pack
+
+        for pack in (python_pack, android_pack):
+            assert pack.is_file(), pack
+            assert "rules" in pack.parts
+
+    def test_rule_packs_are_parsed_at_import(self) -> None:
+        import yaml
+
+        from securion.adapters.semgrep import DEFAULT_RULE_PACK
+
+        document = yaml.safe_load(DEFAULT_RULE_PACK.read_text(encoding="utf-8"))
+        assert document["rules"], "the Python rule pack must not be empty"
+
+
 class TestDoctor:
     def test_doctor_runs_without_optional_tools(self, tmp_path: Path) -> None:
         """Absent external engines must be reported, never fatal (PRD FR-02)."""
@@ -210,6 +254,173 @@ class TestDemoScanAndReports:
         assert "does not prove the target is secure" in (out / "index.html").read_text(
             encoding="utf-8"
         )
+
+
+class TestReportCompare:
+    """`report compare` compares two stored scans; it never re-runs either."""
+
+    def _scan_with_finding(self, tmp_path: Path, rule: str, line: int = 1) -> str:
+        from securion.models import CodeLocation, Finding, Scan, ScanStatus, TargetType
+        from securion.services import reports as reports_service
+
+        db = reports_service.open_database(tmp_path)
+        try:
+            scan = Scan(
+                target_type=TargetType.CODEBASE,
+                target_display="./repo",
+                profile="static",
+                status=ScanStatus.COMPLETED,
+            )
+            repo = reports_service.ScanRepository(db)
+            repo.save_scan(scan)
+            repo.save_findings(
+                scan.scan_id,
+                [
+                    Finding(
+                        scan_id=scan.scan_id,
+                        title=f"{rule} at app.py:{line}",
+                        category="injection",
+                        asset_id="app.py",
+                        source_rule_id=rule,
+                        source_adapter="semgrep",
+                        code_location=CodeLocation(file_path="app.py", start_line=line),
+                    )
+                ],
+            )
+        finally:
+            db.close()
+        return scan.scan_id
+
+    def test_compare_reports_a_new_finding(self, tmp_path: Path) -> None:
+        baseline = self._scan_with_finding(tmp_path, "rule.a")
+        current = self._scan_with_finding(tmp_path, "rule.b")
+
+        result = runner.invoke(
+            app,
+            ["report", "compare", baseline, current, "--data-dir", str(tmp_path)],
+        )
+
+        assert result.exit_code == 1, result.stdout
+        assert "rule.b" in result.stdout
+
+    def test_compare_with_no_new_finding_exits_zero(self, tmp_path: Path) -> None:
+        baseline = self._scan_with_finding(tmp_path, "rule.a")
+        current = self._scan_with_finding(tmp_path, "rule.a")
+
+        result = runner.invoke(
+            app,
+            ["report", "compare", baseline, current, "--data-dir", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0, result.stdout
+
+    def test_compare_unknown_scan_exits_two(self, tmp_path: Path) -> None:
+        baseline = self._scan_with_finding(tmp_path, "rule.a")
+        result = runner.invoke(
+            app,
+            [
+                "report",
+                "compare",
+                baseline,
+                "00000000-0000-0000-0000-000000000000",
+                "--data-dir",
+                str(tmp_path),
+            ],
+        )
+
+        assert result.exit_code == 2
+
+    def test_compare_json_carries_counts_and_limitations(self, tmp_path: Path) -> None:
+        import json as _json
+
+        baseline = self._scan_with_finding(tmp_path, "rule.a")
+        current = self._scan_with_finding(tmp_path, "rule.b")
+
+        result = runner.invoke(
+            app,
+            [
+                "report",
+                "compare",
+                baseline,
+                current,
+                "--format",
+                "json",
+                "--data-dir",
+                str(tmp_path),
+            ],
+        )
+
+        payload = _json.loads(result.stdout)
+        assert payload["counts"]["added"] == 1
+        assert payload["counts"]["resolved"] == 1
+        assert payload["limitations"], "a delta must state how to read it"
+
+    def test_compare_writes_a_report_when_asked(self, tmp_path: Path) -> None:
+        import json as _json
+
+        baseline = self._scan_with_finding(tmp_path, "rule.a")
+        current = self._scan_with_finding(tmp_path, "rule.a")
+        out = tmp_path / "delta"
+
+        result = runner.invoke(
+            app,
+            [
+                "report",
+                "compare",
+                baseline,
+                current,
+                "--out",
+                str(out),
+                "--data-dir",
+                str(tmp_path),
+            ],
+        )
+
+        assert result.exit_code == 0, result.stdout
+        payload = _json.loads((out / "comparison.json").read_text(encoding="utf-8"))
+        assert payload["baseline"]["scan_id"] == baseline
+        assert payload["current"]["scan_id"] == current
+
+    def test_engine_that_did_not_finish_is_named_with_its_status(self, tmp_path: Path) -> None:
+        """`partial` is not `not_run`; the warning says which, so it is not misleading."""
+        from securion.models import Scan, ScanStatus, TargetType, ToolRun, ToolRunStatus
+        from securion.services import reports as reports_service
+
+        def store(status: ToolRunStatus) -> str:
+            db = reports_service.open_database(tmp_path)
+            try:
+                scan = Scan(
+                    target_type=TargetType.CODEBASE,
+                    target_display="./repo",
+                    profile="static",
+                    status=ScanStatus.PARTIAL,
+                )
+                repo = reports_service.ScanRepository(db)
+                repo.save_scan(scan)
+                repo.save_tool_runs(
+                    [
+                        ToolRun(
+                            scan_id=scan.scan_id,
+                            adapter_id="zap",
+                            tool_name="OWASP ZAP",
+                            tool_version="2.17.1",
+                            status=status,
+                        )
+                    ]
+                )
+            finally:
+                db.close()
+            return scan.scan_id
+
+        baseline = store(ToolRunStatus.PARTIAL)
+        current = store(ToolRunStatus.SUCCESS)
+
+        result = runner.invoke(
+            app,
+            ["report", "compare", baseline, current, "--data-dir", str(tmp_path)],
+        )
+
+        assert "zap (partial)" in result.stdout
 
 
 class TestNotImplementedCommands:

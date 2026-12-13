@@ -7,31 +7,70 @@ web applications, APIs, Android applications, and their source code: external sc
 SecuriON-owned checks, with consistent scope management, a normalized finding model, evidence
 handling, validation state, and HTML/JSON reporting.
 
-> **Status: Phase 4 — Android assessment.**
+> **Status: Phase 6 — reporting, evaluation and release (in progress).**
 >
 > **Implemented:** source-code assessment (Semgrep 1.189.0, built-in secret scanner,
 > pip-audit 2.10.1), passive web assessment with scope enforcement and TLS
 > inspection, an optional OWASP ZAP adapter (2.17.1, verified end-to-end), Android APK
 > static analysis (built-in binary-manifest parser), Android Java/Kotlin source
-> analysis, and an optional MobSF adapter.
+> analysis, an optional MobSF adapter, HTML/JSON/SARIF export, a labelled evaluation
+> harness, and scan comparison.
 > **Not implemented:** ZAP's *active* scanner, bounded active web tests, Android runtime
-> testing (Phase 5). Those still exit `3` with `NOT IMPLEMENTED`; nothing is simulated.
+> testing (Phase 5, deferred), and the engine manager (`setup`/`engines`/`update`). Those
+> exit `3` with `NOT IMPLEMENTED`; nothing is simulated.
 
 ## Install
 
+**From GitHub** (no ZIP download, no third-party package registry):
+
 ```bash
+python -m pip install "git+https://github.com/OWNER/REPOSITORY.git"
+securion --version
+```
+
+Replace `OWNER/REPOSITORY` with the repository you were given access to. A tagged
+release can be pinned the same way: `"git+https://…@v0.1.0"`.
+
+**From a checkout** (for development):
+
+```bash
+git clone https://github.com/OWNER/REPOSITORY.git
+cd REPOSITORY
 python -m venv .venv
 # Windows
 .venv\Scripts\activate
-# Linux / macOS
+# Linux
 source .venv/bin/activate
 
 python -m pip install -e ".[dev]"
 ```
 
-Requires Python 3.11 or newer.
+**Upgrade and uninstall:**
 
-Optional engines (detected by `securion doctor`; never downloaded for you):
+```bash
+python -m pip install --upgrade --force-reinstall "git+https://github.com/OWNER/REPOSITORY.git"
+python -m pip uninstall securion-cli
+```
+
+The package name is `securion-cli`; the command it installs is `securion`.
+
+### Supported platforms
+
+| | Supported |
+| --- | --- |
+| Python | 3.11, 3.12, 3.13 |
+| Windows | 10, 11 |
+| Linux | CI-covered (Ubuntu). Not manually verified on this machine |
+| macOS | Not supported or tested |
+
+`python -m securion` works as well as the `securion` console script, so the tool is
+usable from an environment where the script directory is not on `PATH`.
+
+### Engines are separate
+
+Installing SecuriON does **not** install any security engine. They are separate tools
+with their own runtimes and licenses, detected by `securion doctor` and never downloaded
+for you:
 
 ```bash
 python -m pip install semgrep pip-audit
@@ -65,11 +104,44 @@ securion                       # interactive menu (TTY only)
 | **`securion mobile source --path DIR`** | **Analyze Android Java/Kotlin source (Phase 4)** |
 | `securion scan list` | List persisted scans |
 | `securion report show SCAN_ID` | Terminal summary from stored results |
-| `securion report export SCAN_ID --format html\|json` | Export from stored results |
+| `securion report export SCAN_ID --format html\|json\|sarif` | Export from stored results |
+| `securion report compare BASELINE CURRENT` | What changed between two stored scans |
 | `securion report demo` | Persist an empty demo scan and export it |
 
 Report export never launches a second scan: terminal output and exported reports are both
 rendered from the same persisted result.
+
+## Comparing two scans
+
+```bash
+securion report compare <baseline-scan-id> <current-scan-id>
+securion report compare <baseline-scan-id> <current-scan-id> --format json --out ./delta
+```
+
+Identity is the finding fingerprint, the same key deduplication uses, so "the same
+issue" means one thing across the product. The command exits `1` when something is new
+since the baseline and `0` when nothing is, so it can gate a pipeline.
+
+A finding whose line moved is a new fingerprint and appears as both resolved and new.
+Comparing against a scan that did not finish is refused: its missing findings would
+read as fixes. Engines that did not finish successfully are named with their status
+(`zap (partial)`) for the same reason.
+
+## Evaluating detection quality
+
+```bash
+python scripts/evaluate_corpus.py          # real engines
+python scripts/evaluate_corpus.py --json report.json
+```
+
+This scores a hand-labelled corpus (`tests/fixtures/evaluation/`) and reports
+precision, recall, F1 and false-positive rate per category. A metric with a zero
+denominator is reported as `undefined`, never as 0% or 100%. Labels are written by
+reading each fixture, never by copying scanner output.
+
+The shipped corpus is twelve vulnerable/fixed pairs written to exercise rules that ship
+in this repository. A perfect score on it is not an accuracy claim: a small hand-picked
+fixture set cannot support one, and a clean scan does not prove a target is secure.
 
 ## Source-code assessment
 
@@ -226,7 +298,7 @@ built-in findings are never lost.
 
 ### Android source
 
-`mobile source` runs a Java/Kotlin rule pack (`rules/android/security.yaml`) through
+`mobile source` runs a Java/Kotlin rule pack (`src/securion/rules/android/security.yaml`) through
 Semgrep over a source tree and reports file, line and column for each finding. The
 manifest is not analyzed here: the APK command already does that from the compiled
 manifest, and two engines reporting one issue would double-count it.
@@ -307,7 +379,9 @@ The product specification lives in [`securion-blueprint/`](securion-blueprint/):
 - [`docs/ADR.md`](securion-blueprint/docs/ADR.md)
 - [`docs/REFERENCES.md`](securion-blueprint/docs/REFERENCES.md)
 
-Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md), [`docs/PHASE3_NOTES.md`](docs/PHASE3_NOTES.md), [`docs/PHASE4_NOTES.md`](docs/PHASE4_NOTES.md).
+Implementation notes: [`docs/PHASE1_NOTES.md`](docs/PHASE1_NOTES.md), [`docs/PHASE2_NOTES.md`](docs/PHASE2_NOTES.md), [`docs/PHASE3_NOTES.md`](docs/PHASE3_NOTES.md), [`docs/PHASE4_NOTES.md`](docs/PHASE4_NOTES.md), [`docs/PHASE6_NOTES.md`](docs/PHASE6_NOTES.md). Architecture decisions taken during implementation: [`docs/ADR_IMPLEMENTATION.md`](docs/ADR_IMPLEMENTATION.md).
+
+V2 planning: [`docs/V1_IMPLEMENTATION_AUDIT.md`](docs/V1_IMPLEMENTATION_AUDIT.md) records what the code actually implements, with evidence, and [`docs/V2_GAP_MATRIX.md`](docs/V2_GAP_MATRIX.md) maps every V2 requirement to its real status. Both are conservative: a capability is "implemented" there only when a source file and a test prove it.
 
 ## Development
 

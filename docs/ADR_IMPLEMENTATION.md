@@ -134,7 +134,7 @@ must allocate a TTY.
 Status: **Accepted**.
 
 **Decision.** Semgrep OSS is the SAST adapter, and SecuriON vendors its own rule
-pack in `rules/python/security.yaml` rather than fetching a registry pack.
+pack in `src/securion/rules/python/security.yaml` rather than fetching a registry pack.
 
 **Context.** `IMPLEMENTATION_PLAN.md` lists Semgrep and CodeQL as candidates and
 requires the choice be recorded before integration. Evaluated against the stated
@@ -357,3 +357,45 @@ report reader can find engine output by name. A regression test covers the
 top-level-artifact case, and the same phase fixed two related drops: an adapter's
 `raw_artifacts` not being copied into the orchestration result, and an adapter that
 returns its artifacts while the caller discards them.
+
+## ADR-027: Evaluation metrics with a zero denominator report as undefined
+
+Status: **Accepted**.
+
+**Decision.** The evaluation harness returns `None` for precision, recall, F1 or
+false-positive rate whenever the denominator is zero, and renders it as `undefined`.
+It never substitutes 0% or 100%.
+
+**Context.** `QUALITY_AND_EVALUATION.md` section 3 requires this explicitly. The
+temptation is real: a category with no vulnerable case scoring 0% recall looks like a
+failure, 100% looks like success, and both are inventions. The same applies to a
+corpus with no negative case, where a false-positive rate of 0% would claim a
+precision nobody measured.
+
+**Consequences.** A reader can tell "the tool missed everything here" from "nothing
+here was testable", which a zero cannot express. Every report carries the corpus
+limitation alongside the numbers, so a perfect score is never presented without the
+statement that it describes twelve hand-written fixtures and nothing else.
+
+## ADR-028: Scan comparison keys on the fingerprint, and refuses an unfinished baseline
+
+Status: **Accepted**.
+
+**Decision.** `report compare` matches findings by fingerprint — the same SHA-256
+identity used for deduplication — and rejects a baseline whose status is not
+`completed` or `partial`.
+
+**Context.** A looser key such as rule id would let a finding that moved lines match
+itself, which reads as "still there, unchanged" when the code did change. The
+fingerprint includes the file and line, so a moved finding is honestly reported as one
+resolved and one new. That is blunt, so every comparison prints the caveat rather than
+leaving the reader to infer it.
+
+The unfinished-baseline rule matters more: a failed or cancelled scan has unknown
+coverage, so its absent findings would be reported as fixed. A baseline is refused
+with exit 2 and an explanation instead.
+
+**Consequences.** The delta can gate a pipeline (exit 1 when something is new), and
+"resolved" means the fingerprint is gone rather than the rule stopped firing. Engines
+that did not run are named in the limitations for the same reason the baseline rule
+exists.

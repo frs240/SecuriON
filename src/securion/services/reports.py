@@ -19,11 +19,12 @@ from rich.text import Text
 from securion.models import DISCLAIMER, Evidence, Finding, Scan, ToolRun
 from securion.reporting.html import render_html
 from securion.reporting.json import build_report, render_json
+from securion.reporting.sarif import render_sarif
 from securion.storage.database import Database
 from securion.storage.repository import ScanRepository
 from securion.terminal import severity_style, status_text, table_box
 
-EXPORT_FORMATS = ("html", "json")
+EXPORT_FORMATS = ("html", "json", "sarif")
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,8 @@ class ScanResult:
             return "index.html", render_html(
                 self.scan, self.findings, self.evidence, self.tool_runs
             )
+        if format == "sarif":
+            return "report.sarif", render_sarif(self.scan, self.findings, self.evidence)
         raise ValueError(
             f"unsupported format {format!r}; choose one of: {', '.join(EXPORT_FORMATS)}"
         )

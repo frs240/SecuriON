@@ -205,8 +205,9 @@ _RULES: tuple[_Rule, ...] = (
         rule_id="securion.secret.generic-credential",
         title="Hardcoded credential assignment",
         pattern=re.compile(
-            r"""(?i)\b(?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token|
-                 auth[_-]?token|client[_-]?secret|private[_-]?key)\b
+            r"""(?i)(?<![A-Za-z0-9])
+                 (?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token|
+                 auth[_-]?token|client[_-]?secret|private[_-]?key)
                  \s*[:=]\s*
                  (['"])([^'"\n]{8,})\1""",
             re.VERBOSE,

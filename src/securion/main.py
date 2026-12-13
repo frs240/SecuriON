@@ -12,12 +12,15 @@ import typer
 from rich.console import Console
 
 from securion import __version__
+from securion.comparison import compare_scans
+from securion.comparison import render_text as render_comparison_text
 from securion.core.config import load_config, validate_config_file
 from securion.core.exit_codes import ExitCode
 from securion.core.logging import configure_logging
 from securion.core.scope import Scope
 from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
+from securion.models import ToolRunStatus
 from securion.services import code_scan as code_scan_service
 from securion.services import demo, doctor, reports
 from securion.services import mobile_scan as mobile_scan_service
@@ -307,7 +310,7 @@ def report_show(
 @report_app.command("export")
 def report_export(
     scan_id: Annotated[str, typer.Argument(help="Scan identifier.")],
-    format: Annotated[str, typer.Option("--format", help="html or json.")] = "html",
+    format: Annotated[str, typer.Option("--format", help="html, json or sarif.")] = "html",
     out: Annotated[Path | None, typer.Option("--out", help="Destination directory.")] = None,
     data_dir: DataDirOpt = None,
 ) -> None:
@@ -325,6 +328,79 @@ def report_export(
 
     console.print(f"Wrote {written}")
     raise typer.Exit(ExitCode.FINDINGS if result.findings else ExitCode.OK)
+
+
+@report_app.command("compare")
+def report_compare(
+    baseline_id: Annotated[str, typer.Argument(help="Earlier scan id.")],
+    current_id: Annotated[str, typer.Argument(help="Later scan id.")],
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Directory to write comparison.json into.")
+    ] = None,
+    data_dir: DataDirOpt = None,
+) -> None:
+    """Compare two stored scans. Neither is re-run.
+
+    Exits ``1`` when something is new since the baseline, so the command can gate a
+    pipeline; ``0`` when the delta adds nothing.
+    """
+    directory = _data_dir(data_dir)
+    baseline = reports.load(directory, baseline_id)
+    current = reports.load(directory, current_id)
+    missing = [
+        scan_id
+        for scan_id, result in ((baseline_id, baseline), (current_id, current))
+        if result is None
+    ]
+    if missing:
+        console.print(f"No scan found with id {missing[0]!r}.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    assert baseline is not None and current is not None  # narrowed by the check above
+    try:
+        delta = compare_scans(
+            (baseline.scan, baseline.findings),
+            (current.scan, current.findings),
+            incomplete_adapters=_incomplete_adapters(baseline, current),
+        )
+    except ValueError as exc:
+        console.print(str(exc))
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+
+    if format == "json":
+        console.print_json(json.dumps(delta.to_dict()))
+    elif format == "table":
+        console.print(render_comparison_text(delta))
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if out is not None:
+        destination = out.expanduser().resolve()
+        destination.mkdir(parents=True, exist_ok=True)
+        written = destination / "comparison.json"
+        written.write_text(json.dumps(delta.to_dict(), indent=2), encoding="utf-8")
+        console.print(f"Wrote {written}")
+
+    raise typer.Exit(ExitCode.FINDINGS if delta.exit_code_findings() else ExitCode.OK)
+
+
+def _incomplete_adapters(*results: reports.ScanResult) -> list[str]:
+    """Engines that did not complete successfully in any compared scan.
+
+    Their findings are absent or incomplete in the delta, so an unchanged issue can
+    look resolved. Naming the engine and its status keeps that from being discovered
+    the hard way. ``partial`` is included: a partly-finished run has findings missing
+    too, and calling it "did not run" would be the wrong warning.
+    """
+    incomplete = {
+        f"{run.adapter_id} ({run.status.value})"
+        for result in results
+        for run in result.tool_runs
+        if run.status != ToolRunStatus.SUCCESS
+    }
+    return sorted(incomplete)
 
 
 @report_app.command("demo")
@@ -549,21 +625,27 @@ def _split_csv(value: str | None) -> list[str]:
 def _scan_exit_code(result: object) -> ExitCode:
     """Map an orchestrated result to the documented exit code.
 
-    Order matters: findings win over a partial run so CI still fails the build,
-    but a run where nothing executed is an engine error, never a pass.
+    Order matters: findings win over a partial run so CI still fails the build.
+
+    A scan where nothing executed because an engine was absent is exit 3
+    (``MISSING_DEPENDENCY``), not 4: the contract reserves 4 for an engine that ran
+    and failed. The distinction is what tells a user to install something rather
+    than to investigate a crash. A run that timed out or errored part-way stays 4.
     """
-    from securion.models import ScanStatus
+    from securion.models import ScanStatus, ToolRunStatus
 
     scan = getattr(result, "scan", None)
     findings = getattr(result, "findings", [])
+    runs = list(getattr(result, "tool_runs", []) or [])
+
     if findings:
         return ExitCode.FINDINGS
     if scan is not None and scan.status is ScanStatus.COMPLETED:
         return ExitCode.OK
     if scan is not None and scan.status is ScanStatus.CANCELLED:
         return ExitCode.CANCELLED
-    if scan is not None and scan.status is ScanStatus.FAILED:
-        return ExitCode.ENGINE_ERROR
+    if runs and all(run.status is ToolRunStatus.NOT_RUN for run in runs):
+        return ExitCode.MISSING_DEPENDENCY
     return ExitCode.ENGINE_ERROR
 
 

@@ -121,6 +121,34 @@ class TestDetection:
         root = make_tree(tmp_path, {"settings.py": 'TOKEN = os.getenv("TOKEN")\n'})
         assert adapter.execute(SecretsRequest(path=root)).findings == []
 
+    def test_credential_keyword_inside_a_screaming_case_name_is_reported(
+        self, adapter: SecretsAdapter, tmp_path: Path
+    ) -> None:
+        """`DATABASE_PASSWORD` is a credential assignment, not a word boundary miss.
+
+        `\\b` cannot match between `_` and `P` — both are word characters — so the
+        keyword must be allowed to sit inside an identifier.
+        """
+        root = make_tree(tmp_path, {"settings.py": 'DATABASE_PASSWORD = "correct-horse-battery"\n'})
+        findings = adapter.execute(SecretsRequest(path=root)).findings
+
+        assert [f.source_rule_id for f in findings] == ["securion.secret.generic-credential"]
+
+    def test_camel_case_credential_name_is_reported(
+        self, adapter: SecretsAdapter, tmp_path: Path
+    ) -> None:
+        root = make_tree(tmp_path, {"settings.py": 'clientSecret = "abc12345xyz"\n'})
+        findings = adapter.execute(SecretsRequest(path=root)).findings
+
+        assert [f.source_rule_id for f in findings] == ["securion.secret.generic-credential"]
+
+    def test_keyword_must_not_match_a_longer_unrelated_word(
+        self, adapter: SecretsAdapter, tmp_path: Path
+    ) -> None:
+        """`secretive` is not a credential keyword; a bare substring match would say it is."""
+        root = make_tree(tmp_path, {"notes.py": 'secretive = "nothing-to-see-here"\n'})
+        assert adapter.execute(SecretsRequest(path=root)).findings == []
+
 
 class TestSecretValueIsNeverExposed:
     """The whole point: report that a secret exists, never what it is."""

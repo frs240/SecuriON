@@ -1,0 +1,32 @@
+{
+  "project": "SecuriON",
+  "blueprint_version": "2.0",
+  "package_type": "post-v1 enhancement specification",
+  "implementation_status": "documentation_only_not_implemented",
+  "start_condition": "after_v1_completion_and_audit",
+  "added_documents": [
+    "docs/V2_TEST_COVERAGE_AND_ENGINE_INTEGRATION.md",
+    "V2_MASTER_PROMPT_ID.md",
+    "V2_CHANGELOG.md"
+  ],
+  "interactive_menu": [
+    "Web Application Pentest",
+    "Mobile Application Pentest",
+    "Exit"
+  ],
+  "tools": {
+    "OWASP ZAP": "Web DAST engine",
+    "MobSF": "Android analysis engine",
+    "Semgrep": "SAST engine",
+    "Gitleaks": "secret detection",
+    "OSV-Scanner": "dependency vulnerability analysis",
+    "ADB": "Android device/emulator bridge; not a vulnerability scanner"
+  },
+  "version": "2.1",
+  "added_files": [
+    "docs/V2_GITHUB_DISTRIBUTION_AND_ENGINE_MANAGER.md",
+    "V2_1_MASTER_PROMPT_ID.md",
+    "V2_1_CHANGELOG.md"
+  ],
+  "note": "Specification bundle only; not implemented scanner/installer source code."
+}

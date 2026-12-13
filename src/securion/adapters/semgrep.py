@@ -18,6 +18,7 @@ import json
 import shutil
 from dataclasses import dataclass
 from hashlib import sha256
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,7 @@ _SEVERITY_CONFIDENCE: dict[Severity, Confidence] = {
 #: Semgrep returns this placeholder when snippet text requires a Semgrep account.
 _PLACEHOLDER = "requires login"
 
-DEFAULT_RULE_PACK = Path(__file__).resolve().parents[3] / "rules" / "python" / "security.yaml"
+DEFAULT_RULE_PACK = Path(resources.files("securion.rules") / "python" / "security.yaml")
 
 
 @dataclass
@@ -408,12 +409,17 @@ def _strip_config_prefix(check_id: str) -> str:
     """Drop the config path Semgrep prepends when ``--config`` is a file path.
 
     Semgrep reports ``D.Document.Project.x.rules.python.securion.<rule>`` for a
-    local config file. The rule id must stay portable across machines, and the
-    fingerprint depends on it.
+    local config file, and after the rule pack moved into the package it reports
+    ``securion.rules.python.securion.<rule>`` or a site-packages path ending the same
+    way. Taking the text after the *last* ``securion.`` drops the path in every
+    case, including one whose directory is itself named ``securion``. The rule id
+    must stay portable across machines: the fingerprint depends on it.
     """
-    if "securion." not in check_id:
+    marker = "securion."
+    index = check_id.rfind(marker)
+    if index == -1:
         return check_id
-    return "securion." + check_id.split("securion.", 1)[1]
+    return check_id[index:]
 
 
 def _build_location(raw_path: str, start: Any, end: Any) -> CodeLocation:

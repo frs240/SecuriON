@@ -11,7 +11,7 @@ verified with real engines, and what remains out of scope.
 | Registry | `AdapterRegistry` with lazy loading, target-type and capability lookup, availability report |
 | Subprocess safety | `SafeRunner`: argument lists, `shell=False`, timeouts, closed stdin, minimal environment, venv-aware executable resolution |
 | Traversal safety | `adapters/traversal.py`: size/file limits, binary sniffing, symlinks not followed, ignored-directory pruning |
-| SAST | `semgrep` adapter + SecuriON rule pack (`rules/python/security.yaml`, 9 rules) |
+| SAST | `semgrep` adapter + SecuriON rule pack (`src/securion/rules/python/security.yaml`, 9 rules) |
 | Secrets | `securion-secrets` adapter: built-in pattern scanner, 8 rules |
 | SCA | `pip-audit` adapter behind an explicit consent gate |
 | Orchestrator | `core/orchestrator.py`: planning, bounded execution, one `ToolRun` per adapter, partial-result preservation |
@@ -104,7 +104,7 @@ modify the dependency set.
    `adapters/secrets.py::_RULES` and are easy to extend.
 3. **pip-audit reports no severity.** Every dependency finding is `unknown`.
    Assigning a CVSS score would be fabricating a judgement the engine did not make.
-4. **Rule pack covers Python only.** `rules/python/security.yaml`. JavaScript,
+4. **Rule pack covers Python only.** `src/securion/rules/python/security.yaml`. JavaScript,
    Java and Kotlin rules are needed for Android source in Phase 4.
 5. **The real-engine tests are slow** (~4 minutes total, dominated by Semgrep's
    per-process startup). Mark them `-m "not engine"` for a ~1m45s run.

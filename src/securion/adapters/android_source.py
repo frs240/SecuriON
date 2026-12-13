@@ -13,6 +13,7 @@ reporting the same manifest issue would double-count it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from securion.models import Finding, ToolRunStatus
 ADAPTER_ID = "securion-android-source"
 ADAPTER_VERSION = "1.0.0"
 
-DEFAULT_RULE_PACK = Path(__file__).resolve().parents[3] / "rules" / "android" / "security.yaml"
+DEFAULT_RULE_PACK = Path(resources.files("securion.rules") / "android" / "security.yaml")
 
 #: Files that make a directory recognisably an Android project.
 _ANDROID_MARKERS = (

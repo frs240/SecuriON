@@ -1,0 +1,99 @@
+"""The process exit code is part of the contract, so it is tested as a process.
+
+`runner.invoke()` reads the Typer exception and never exercises `cli.main`, which is
+what `python -m securion` and the console script actually call. A wrapper that drops
+the return value turns every failure into exit 0, and no in-process test would see it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run_module(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "securion", *args],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=ROOT,
+        check=False,
+    )
+
+
+class TestProcessExitCodes:
+    def test_version_exits_zero(self) -> None:
+        completed = run_module("--version")
+        assert completed.returncode == 0
+        assert "securion" in completed.stdout.lower()
+
+    def test_help_exits_zero(self) -> None:
+        assert run_module("--help").returncode == 0
+
+    def test_unknown_command_exits_two(self) -> None:
+        """Click reports a usage error as exit 2; the wrapper must not swallow it."""
+        assert run_module("definitely-not-a-command").returncode == 2
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("api", "scan", "--base-url", "http://127.0.0.1:8000"),
+            ("mobile", "runtime", "--package", "com.example.app"),
+        ],
+    )
+    def test_not_implemented_exits_three(self, args: tuple[str, ...]) -> None:
+        """Exit 0 would read as success to a pipeline. NOT IMPLEMENTED must not."""
+        completed = run_module(*args)
+        assert completed.returncode == 3, (completed.stdout, completed.stderr)
+        assert "NOT IMPLEMENTED" in completed.stdout.upper()
+
+    def test_missing_required_option_exits_two(self, tmp_path: Path) -> None:
+        completed = subprocess.run(
+            [sys.executable, "-m", "securion", "config", "validate"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=ROOT,
+            check=False,
+        )
+        assert completed.returncode == 2
+
+    def test_stdout_stays_parseable_json(self, tmp_path: Path) -> None:
+        """Logs go to stderr, so `| jq` works."""
+        import json
+
+        project = tmp_path / "p"
+        (project / "src").mkdir(parents=True)
+        (project / "src" / "app.py").write_text("TOKEN = 'x'\n", encoding="utf-8")
+
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "securion",
+                "code",
+                "scan",
+                "--path",
+                str(project),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--checks",
+                "secrets",
+                "--format",
+                "json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            cwd=ROOT,
+            check=False,
+        )
+
+        payload = json.loads(completed.stdout)
+        assert payload["schema_version"]

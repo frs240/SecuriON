@@ -41,7 +41,7 @@ exit 1
 1. **No iOS.** Deferred (ADR-006).
 2. **Android runtime (ADB)** is not implemented; `mobile runtime` correctly reports `NOT IMPLEMENTED` rather than simulating anything. `adb.exe` exists on this machine but no emulator image was available, so no runtime workflow could be exercised.
 3. **MobSF server is not installed by SecuriON.** The adapter talks to a locally running MobSF instance; `doctor` reports whether it's reachable. The APK upload is only sent to loopback by default; remote hosts require `--allow-remote-mobsf`.
-4. **Source analysis covers Java/Kotlin only.** The rule pack (`rules/android/security.yaml`) covers common Android anti-patterns; Kotlin coverage is partial (e.g. `Random()` detected, but not all Kotlin-specific patterns).
+4. **Source analysis covers Java/Kotlin only.** The rule pack (`src/securion/rules/android/security.yaml`) covers common Android anti-patterns; Kotlin coverage is partial (e.g. `Random()` detected, but not all Kotlin-specific patterns).
 5. **No SARIF export.** Phase 6.
 6. **The manifest parser reads `AndroidManifest.xml` directly** (binary AXML). It does not decompile the APK; code analysis is source-only via Semgrep. An APK with no source available gets manifest findings only.
 

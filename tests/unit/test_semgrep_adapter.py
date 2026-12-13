@@ -15,13 +15,15 @@ from pathlib import Path
 import pytest
 
 from securion.adapters.base import AdapterCapability, Availability
-from securion.adapters.semgrep import SemgrepAdapter
+from securion.adapters.semgrep import DEFAULT_RULE_PACK, SemgrepAdapter, _strip_config_prefix
 from securion.core.subprocess import SafeRunner
 from securion.models import Severity, ToolRunStatus, ValidationStatus
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 RECORDED_OUTPUT = FIXTURES / "semgrep" / "secution_rule_pack_output.json"
-RULE_PACK = FIXTURES.parents[1] / "rules" / "python" / "security.yaml"
+#: The pack the adapter ships, so a test can never point at a path the package
+#: no longer has.
+RULE_PACK = DEFAULT_RULE_PACK
 VULNERABLE = FIXTURES / "codebase" / "vulnerable.py"
 FIXED = FIXTURES / "codebase" / "fixed.py"
 
@@ -116,6 +118,26 @@ class TestParsing:
             assert rule_id is not None
             assert not rule_id.startswith("D.")
             assert "rules.python." not in rule_id
+
+    def test_strips_a_site_packages_config_prefix_too(self, adapter: SemgrepAdapter) -> None:
+        """After the rule pack moved inside the package, Semgrep's prefix became the
+        installed path: `securion.rules.python.securion.python.sql-injection...`."""
+        actual = "securion.rules.python.securion.python.sql-injection.string-concat"
+
+        assert _strip_config_prefix(actual) == "securion.python.sql-injection.string-concat"
+
+    def test_strips_a_windows_install_prefix(self, adapter: SemgrepAdapter) -> None:
+        actual = (
+            "C.Users.ThinkPad.AppData.Local.Programs.Python.Python314.Lib.site-packages."
+            "securion.rules.python.securion.python.weak-crypto.md5-sha1"
+        )
+
+        assert _strip_config_prefix(actual) == "securion.python.weak-crypto.md5-sha1"
+
+    def test_leaves_an_already_clean_rule_id_alone(self) -> None:
+        assert (
+            _strip_config_prefix("securion.python.debug-enabled") == "securion.python.debug-enabled"
+        )
 
     def test_maps_error_severity_to_high(self, adapter: SemgrepAdapter, recorded: dict) -> None:
         assert adapter.parse(recorded)[0].severity is Severity.HIGH
