@@ -4,16 +4,25 @@ Which engines SecuriON can drive, what each needs, where it comes from, and what
 happens when it is absent. Verified against the versions in the "tested" column on
 Windows 11 unless stated otherwise.
 
-SecuriON installs **none** of these. It detects them, invokes them through a supported
-interface, and records a `NOT RUN` engine as a limitation rather than a pass. The
-engine manager that would install them (`securion setup`) is planned, not built; see
-`docs/V2_GAP_MATRIX.md`.
+SecuriON **detects** all six and **installs one** (Semgrep, through pip, after showing
+the plan and only with `--yes`). The rest are separate tools distributed as release
+binaries or services: `securion setup <engine>` refuses them with their official source
+rather than half-building a downloader. An absent engine is recorded as `NOT RUN`, never
+as a pass.
+
+```bash
+securion engines list            # detect; installs nothing
+securion engines info semgrep    # requirements, install method, official source
+securion setup --check           # exit 3 if something required is missing
+securion setup semgrep           # show the pip plan; installs nothing
+securion setup semgrep --yes     # install, then detect again to verify
+```
 
 ## Matrix
 
 | Engine | Capability | Install source | Prerequisite | Tested version | Absent behaviour |
 | --- | --- | --- | --- | --- | --- |
-| Semgrep | SAST for Python, Java, Kotlin | `python -m pip install semgrep`, or the official binary | Python 3.9+ for the pip route | 1.189.0 | `NOT RUN`; `code scan --checks sast` exits 3 |
+| Semgrep | SAST for Python, Java, Kotlin | `securion setup semgrep --yes`, or the official binary | Python 3.9+ for the pip route | 1.189.0 | `NOT RUN`; `code scan --checks sast` exits 3 |
 | SecuriON secrets scanner | Credential detection | bundled with SecuriON | none | 1.0.0 (in-package) | never absent |
 | pip-audit | Dependency advisories (SCA) | `python -m pip install pip-audit` | network for the advisory lookup, opt-in per run via `--allow-advisory-network` | 2.10.1 | `NOT RUN` with the consent requirement stated |
 | SecuriON passive HTTP checks | Headers, cookies, disclosure | bundled with SecuriON | none | 1.0.0 (in-package) | never absent |
