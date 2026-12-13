@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from securion.models import Confidence, Severity, ValidationStatus
+from securion.net.check_ids import EXTRA_CHECK_IDS
 from securion.net.http_client import Response
 
 
@@ -673,12 +674,21 @@ Runner = Callable[..., list[CheckOutcome]]
 
 
 def run_passive_checks(response: Response, *, secure: bool) -> list[CheckOutcome]:
-    """Run every passive check against one response and return the findings."""
+    """Run every passive check against one response and return the findings.
+
+    The extended module is imported here rather than at module scope: it imports from
+    this module, and a top-level import would be circular.
+    """
+    from securion.net.web_checks import check_transport, check_web_a, check_web_d
+
     findings: list[CheckOutcome] = []
     findings.extend(check_security_headers(response, secure=secure))
     findings.extend(check_cookies(response))
     findings.extend(check_cors(response))
-    return findings
+    findings.extend(check_transport(response, secure=secure))
+    findings.extend(check_web_a(response, secure=secure))
+    findings.extend(check_web_d(response, secure=secure))
+    return sorted(findings, key=lambda entry: entry.check_id)
 
 
 def executed_check_ids(response: Response, *, secure: bool) -> list[str]:
@@ -691,6 +701,7 @@ def executed_check_ids(response: Response, *, secure: bool) -> list[str]:
     """
     findings = run_passive_checks(response, secure=secure)
     executed = {check.check_id for check in CHECK_REGISTRY}
+    executed.update(EXTRA_CHECK_IDS)
     # A check that fired is definitely executed; include them so a registry entry
     # missing from the derived set cannot silently drop a real finding.
     executed.update(entry.check_id for entry in findings)
@@ -709,6 +720,7 @@ def passed_check_ids(response: Response, *, secure: bool) -> list[str]:
 
 __all__ = [
     "CHECK_REGISTRY",
+    "EXTRA_CHECK_IDS",
     "CheckDefinition",
     "CheckOutcome",
     "CheckStatus",

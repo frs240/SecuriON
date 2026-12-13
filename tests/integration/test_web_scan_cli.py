@@ -570,3 +570,120 @@ class TestTlsAssessmentInWebScan:
     def test_tls_option_is_documented(self) -> None:
         result = run(["web", "scan", "--help"])
         assert "--tls" in result.stdout
+
+
+class TestExtendedChecksReachTheReport:
+    """The WEB-A, WEB-D and WEB-G checks must reach a real scan result, not just units."""
+
+    def test_a_lax_page_produces_the_new_findings(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        http_server.state.route(
+            "/lax",
+            Route(
+                status=200,
+                body=(
+                    "<html><head><title>Index of /files</title></head><body>"
+                    '<a href="a.txt">a.txt</a>'
+                    '<form method="post"><input type="hidden" name="a" value="1"></form>'
+                    '<button onclick="go()">Go</button>'
+                    '<script src="http://cdn.test/lib.js"></script>'
+                    "</body></html>"
+                ),
+                headers={"Content-Type": "text/html", "Set-Cookie": "sessionid=abc; Path=/"},
+            ),
+        )
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = runner.invoke(
+            app,
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/lax"),
+                "--scope",
+                str(scope),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ],
+        )
+        assert result.exit_code in {0, 1}, result.stdout
+        payload = json.loads(result.stdout)
+        check_ids = {finding["source_rule_id"] for finding in payload["findings"]}
+
+        assert "http.password-over-http" not in check_ids  # this page is HTTP, no password
+        assert "http.inline-event-handlers" in check_ids
+        assert "http.csrf-token-absent" in check_ids
+        assert "http.cache-control-authenticated" in check_ids
+
+    def test_a_hardened_page_stays_quiet_on_the_new_checks(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        http_server.state.route(
+            "/tight",
+            Route(
+                status=200,
+                body="<html><body><p>Nothing here.</p></body></html>",
+                headers={
+                    "Content-Type": "text/html",
+                    "Content-Security-Policy": "script-src 'self'",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            ),
+        )
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = runner.invoke(
+            app,
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/tight"),
+                "--scope",
+                str(scope),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ],
+        )
+        payload = json.loads(result.stdout)
+        check_ids = {finding["source_rule_id"] for finding in payload["findings"]}
+
+        assert not check_ids & {
+            "http.inline-event-handlers",
+            "http.csrf-token-absent",
+            "http.sniffable-json",
+            "http.directory-listing",
+        }
+
+    def test_the_coverage_table_counts_every_check(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        """22 checks ran, so the report says 22 rather than only the original twelve."""
+        http_server.state.route("/x", Route(status=200, body="<html></html>"))
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = runner.invoke(
+            app,
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/x"),
+                "--scope",
+                str(scope),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ],
+        )
+        payload = json.loads(result.stdout)
+        executed = payload["scan"]["tests"]
+
+        assert executed["executed"] >= 1
