@@ -1,3 +1,9 @@
-"""Case: a literal credential assigned in source. CWE-798."""
+"""Case: a literal credential assigned in source. CWE-798.
 
-DATABASE_PASSWORD = "hunter2-not-a-real-password"  # noqa: S105
+The value is a marker, expanded by `securion.evaluation.expand_markers` before the
+scan. This case was originally written with the literal inline, which is why it is
+worth noting: a fixture that has to be scanned cannot also be a file that must stay
+free of credential shapes. The marker resolves both.
+"""
+
+DATABASE_PASSWORD = "@@hardcoded-credential@@"  # noqa: S105

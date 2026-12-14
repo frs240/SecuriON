@@ -94,15 +94,22 @@ jobs:
           set -uo pipefail
           mkdir -p /tmp/sec-e2e/src
           cp tests/fixtures/codebase/vulnerable.py /tmp/sec-e2e/src/app.py
-          # Exit 1 means "findings present", which is the expected outcome here.
-          securion code scan --path /tmp/sec-e2e --data-dir /tmp/sec-e2e/data \
+
+          # `python -m securion` rather than the console script: the entry point is
+          # only guaranteed to be on PATH after an install, and a 127 here would look
+          # like a scan failure rather than a missing command.
+          # Exit 1 means "findings present", which is the expected outcome.
+          python -m securion code scan --path /tmp/sec-e2e --data-dir /tmp/sec-e2e/data \
             --adapters semgrep --format json > /tmp/sec-e2e/out.json
           rc=$?
+
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
             echo "unexpected exit code: $rc"
-            cat /tmp/sec-e2e/out.json
+            echo "--- stdout ---"
+            cat /tmp/sec-e2e/out.json || true
             exit 1
           fi
+
           python scripts/verify_scan_output.py /tmp/sec-e2e/out.json src/app.py
 
   # Tests pass from the source tree even when the distribution is broken: an editable

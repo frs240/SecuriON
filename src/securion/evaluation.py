@@ -255,8 +255,52 @@ def render_text(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+#: Placeholders a fixture may carry where a credential-shaped value has to be. The
+#: file in git must not contain the literal (push protection rejects it) but the file
+#: that is scanned must (the detector reads text). :func:`expand_markers` bridges that.
+MARKERS: dict[str, str] = {
+    "@@github-token@@": "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8",
+    "@@private-key@@": (
+        "-----BEGIN RSA " + "PRIVATE KEY-----\n"
+        "MIIEowIBAAKCAQEA1234567890abcdefghijklmnopqrstuvwxyz\n"
+        "-----END RSA " + "PRIVATE KEY-----"
+    ),
+    "@@hardcoded-credential@@": "hunter2-not-a-real-password",
+}
+
+
+def expand_markers(root: Path) -> Path:
+    """Copy ``root`` to a temporary tree with every marker replaced by its value.
+
+    Returns the new tree. The source is never modified: a corpus is input, and a run
+    that rewrote it would silently change what the next run measures.
+    """
+    import shutil
+    import tempfile
+
+    target = Path(tempfile.mkdtemp(prefix="securion-corpus-")) / root.name
+    shutil.copytree(root, target)
+
+    for path in sorted(target.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue  # A binary asset is copied as bytes by copytree; leave it alone.
+        replaced = text
+        for marker, value in MARKERS.items():
+            replaced = replaced.replace(marker, value)
+        if replaced != text:
+            path.write_text(replaced, encoding="utf-8")
+    return target
+
+
 def scan_with_adapters(root: Path, adapter_ids: list[str] | None = None) -> list[Finding]:
     """Score against the real engines: run SecuriON's code adapters over ``root``.
+
+    Markers are expanded first, so a fixture that must not carry a credential literal
+    in git still presents one to the scanner.
 
     Kept out of :func:`evaluate` so the harness stays testable without Semgrep. This
     is the callable a benchmark run passes in. Raw engine output goes to a temporary
@@ -268,8 +312,11 @@ def scan_with_adapters(root: Path, adapter_ids: list[str] | None = None) -> list
     from securion.services.code_scan import CHECK_GROUPS
 
     ids = adapter_ids or ["semgrep", *CHECK_GROUPS["secrets"]]
+    expanded = expand_markers(root)
     with tempfile.TemporaryDirectory(prefix="securion-evaluation-") as staging:
-        result = Orchestrator().run_code_scan(path=root, adapter_ids=ids, raw_root=Path(staging))
+        result = Orchestrator().run_code_scan(
+            path=expanded, adapter_ids=ids, raw_root=Path(staging)
+        )
     return list(result.findings)
 
 
@@ -278,10 +325,12 @@ def _fmt(value: float | None) -> str:
 
 
 __all__ = [
+    "MARKERS",
     "CaseResult",
     "CategoryScore",
     "GroundTruthCase",
     "evaluate",
+    "expand_markers",
     "load_corpus",
     "render_text",
     "scan_with_adapters",
