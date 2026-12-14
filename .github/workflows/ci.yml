@@ -110,6 +110,11 @@ jobs:
             exit 1
           fi
 
+          echo "--- diagnostic ---"
+          pwd
+          ls -la /tmp/sec-e2e/src
+          python -c "import json,sys; d=json.load(open(sys.argv[1])); print('paths:', sorted({f['code_location']['file_path'] for f in d.get('findings',[])}))" /tmp/sec-e2e/out.json || echo "could not read the document"
+
           python scripts/verify_scan_output.py /tmp/sec-e2e/out.json src/app.py
 
   # Tests pass from the source tree even when the distribution is broken: an editable
