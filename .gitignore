@@ -1,44 +1,107 @@
-# Byte-compiled / cache
+# SecuriON — what is ignored and why
+#
+# The point of this file is to keep local state, secrets and build output out of the
+# repository. It is NOT a way to make a push pass: GitHub push protection scans every
+# commit, so ignoring a file today does nothing about a credential already in history.
+# The fix for that was to remove the literal from the source entirely — see
+# `tests/fixtures/fake_credentials.py` and `tests/unit/test_no_committed_secrets.py`.
+#
+# `docs/`, `tests/` and `securion-blueprint/` are deliberately tracked. See the note at
+# the bottom for why they are not ignored.
+
+# -- byte-compiled / caches -------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
-
-# Distribution / packaging
-build/
-dist/
-*.egg-info/
-.eggs/
-
-# Virtual environments
-.venv/
-venv/
-env/
-
-# Test and tooling caches
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
 htmlcov/
+coverage.xml
 
-# Local SecuriON runtime data — never commit scan results or evidence.
-# Anchored: an unanchored `evidence/` also matched src/securion/evidence/, which
-# silently kept the redaction module out of git and out of every wheel.
+# -- distribution / packaging -----------------------------------------------
+build/
+dist/
+*.egg-info/
+.eggs/
+*.whl
+*.tar.gz
+
+# -- virtual environments ----------------------------------------------------
+.venv/
+venv/
+env/
+
+# -- local SecuriON runtime data --------------------------------------------
+# Anchored with a leading slash so these match only at the repository root. An
+# unanchored `evidence/` once matched `src/securion/evidence/`, which kept the
+# redaction module out of git and broke every clone.
 /securion.db
 /securion.db-*
 /reports/
 /evidence/
 /data/
-*.log
+/engines.json
 
-# Secrets
+# Local scope and config files. The committed examples are `*.example.yaml` and stay.
+# A real authorization scope is specific to an engagement and does not belong here.
+/authorized-scope.yaml
+/securion.yaml
+scope.yaml
+*.local.yaml
+
+# A rule pack an operator wrote for their own engagement.
+/rules/
+
+# -- logs and temporary files ------------------------------------------------
+*.log
+*.tmp
+*.part
+# The push-protection error log. It contains a secret-unblock URL specific to this
+# repository, so it must not be committed.
+git_output_error
+
+# -- secrets and credentials -------------------------------------------------
 .env
 .env.*
+!.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+credentials.json
+secrets.yaml
+secrets.json
 
-# Editors / OS
+# -- editors and OS ----------------------------------------------------------
 .idea/
 .vscode/
+*.swp
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# Why `tests/`, `docs/` and `securion-blueprint/` are tracked
+#
+# They are part of the delivered tool, not leftovers:
+#
+#   tests/                `pyproject.toml` sets `testpaths = ["tests"]`, the CI
+#                         packaging job runs it, and the Android/APK and evaluation
+#                         fixtures are real inputs a review needs. Removing it would
+#                         leave the repository with no way to prove a claim.
+#
+#   docs/                 README links to 14 files there, including the release
+#                         procedure, the third-party licence inventory, and the audit
+#                         that says what is and is not implemented.
+#
+#   securion-blueprint/   The specification the implementation is measured against. The
+#                         audit references it by section.
+#
+# What is *not* tracked is anything generated or local: build output, caches, the
+# database, scan reports, a real scope file, and credentials.

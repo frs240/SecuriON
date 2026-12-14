@@ -196,12 +196,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Scan tracked files for secret-looking strings
+      - name: Scan the whole tree for credential-shaped literals
         run: |
           set -eu
-          # Fixtures deliberately contain fake tokens; only flag files in src/.
-          if git grep -nE '(ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' -- src/; then
-            echo "::error::possible committed secret in src/"
+          # The previous version scanned only src/, which is why two test fixtures held
+          # complete Slack and AWS tokens and GitHub push protection rejected the push.
+          # `tests/unit/test_no_committed_secrets.py` now enforces the same shapes over
+          # every text file; this step is the same check from the outside, so a broken
+          # test cannot hide a real leak.
+          pattern='xox[baprs]-[A-Za-z0-9-]{10,}|ghp_[A-Za-z0-9]{36,}|AKIA[0-9A-Z]{16}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN (RSA |DSA |EC |OPENSSH )?PRIVATE KEY-----'
+          # The detector, the redaction rules and the guard test name the patterns on
+          # purpose. Everything else must not match.
+          allowlist='^(src/securion/adapters/secrets\.py|src/securion/evidence/redact\.py|tests/unit/test_no_committed_secrets\.py|\.github/workflows/ci\.yml)$'
+          hits=$(git grep -nE "$pattern" -- . ':(exclude)securion-blueprint' || true)
+          offenders=$(echo "$hits" | grep -vE "$allowlist" || true)
+          if [ -n "$offenders" ]; then
+            echo "::error::credential-shaped literal outside the allowlist"
+            echo "$offenders"
             exit 1
           fi
-          echo "No secret-looking strings found in src/."
+          echo "No credential-shaped literals outside the allowlist."

@@ -10,21 +10,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tests.fixtures.fake_credentials import FAKE_AWS_KEY as FAKE_AWS
+from tests.fixtures.fake_credentials import FAKE_GITHUB_TOKEN as FAKE_GITHUB
+from tests.fixtures.fake_credentials import FAKE_PRIVATE_KEY as PRIVATE_KEY
+from tests.fixtures.fake_credentials import FAKE_SLACK_TOKEN as FAKE_SLACK
+from tests.fixtures.fake_credentials import FAKE_STRIPE_KEY as FAKE_STRIPE
 
 from securion.adapters.base import AdapterCapability
 from securion.adapters.secrets import SecretsAdapter, SecretsRequest
 from securion.models import Severity, ToolRunStatus, ValidationStatus
-
-FAKE_GITHUB = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
-FAKE_AWS = "<removed-from-history>"
-FAKE_SLACK = "<removed-from-history>"
-FAKE_STRIPE = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc"
-
-PRIVATE_KEY = (
-    "<pem-header-removed>\n"
-    "MIIEowIBAAKCAQEA1234567890abcdefghijklmnopqrstuvwxyz\n"
-    "-----END RSA PRIVATE KEY-----"
-)
 
 
 @pytest.fixture

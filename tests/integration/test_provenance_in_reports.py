@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 import pytest
+from tests.fixtures.fake_credentials import FAKE_GITHUB_TOKEN
 from typer.testing import CliRunner
 
 from securion.main import app
@@ -80,7 +81,10 @@ class TestCodePath:
         project = tmp_path / "project"
         project.mkdir()
         (project / "config.py").write_text(
-            'GITHUB_TOKEN = "<removed-from-history>"\n', encoding="utf-8"
+            # The written file must contain a *complete* token, or the scanner under
+            # test has nothing to find. The fragments live in the test source only.
+            'GITHUB_TOKEN = "' + FAKE_GITHUB_TOKEN + '"\n',
+            encoding="utf-8",
         )
 
         payload = scan_payload(
@@ -107,7 +111,10 @@ class TestReportCarriesProvenance:
         project = tmp_path / "project"
         project.mkdir()
         (project / "config.py").write_text(
-            'GITHUB_TOKEN = "<removed-from-history>"\n', encoding="utf-8"
+            # The written file must contain a *complete* token, or the scanner under
+            # test has nothing to find. The fragments live in the test source only.
+            'GITHUB_TOKEN = "' + FAKE_GITHUB_TOKEN + '"\n',
+            encoding="utf-8",
         )
         scan = runner.invoke(
             app,
@@ -159,7 +166,10 @@ class TestReportCarriesProvenance:
         project = tmp_path / "project"
         project.mkdir()
         (project / "config.py").write_text(
-            'GITHUB_TOKEN = "<removed-from-history>"\n', encoding="utf-8"
+            # The written file must contain a *complete* token, or the scanner under
+            # test has nothing to find. The fragments live in the test source only.
+            'GITHUB_TOKEN = "' + FAKE_GITHUB_TOKEN + '"\n',
+            encoding="utf-8",
         )
         runner.invoke(
             app,

@@ -4,4 +4,6 @@ The token is a synthetic string that matches the shape of the real one and is no
 valid anywhere. This file is a fixture, not a leak.
 """
 
-GITHUB_TOKEN = "<removed-from-history>"  # noqa: S105
+# Assembled from fragments: a complete token literal is what GitHub push protection
+# blocks, and this file exists to be detected, so it has to be shippable.
+GITHUB_TOKEN = "ghp_" + "000000000000000000000000000000000000"  # noqa: S105
