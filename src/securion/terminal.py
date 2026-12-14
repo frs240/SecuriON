@@ -246,7 +246,12 @@ def _install_help_width_floor(rich_utils: Any) -> None:
 
     def with_floor(stderr: bool = False) -> Any:
         console = original(stderr=stderr)
-        console.width = max(console.width or 80, _HELP_MIN_WIDTH)
+        # A console with no detectable width reports 0 under a captured stdout, and
+        # Rich then lays the help out at zero columns — the output is a newline. `or 80`
+        # does not catch it because 0 is falsy but the assignment reads as a width.
+        detected = console.width or 0
+        if detected < _HELP_MIN_WIDTH:
+            console.width = _HELP_MIN_WIDTH
         return console
 
     rich_utils._get_rich_console = with_floor
