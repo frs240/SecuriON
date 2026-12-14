@@ -12,6 +12,7 @@ reporting the same manifest issue would double-count it.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -25,6 +26,10 @@ from securion.adapters.base import (
     Availability,
 )
 from securion.adapters.semgrep import SemgrepAdapter
+from securion.android.gradle import (
+    DependencyInventory,
+    parse_gradle_dependencies,
+)
 from securion.models import Finding, ToolRunStatus
 
 ADAPTER_ID = "securion-android-source"
@@ -141,6 +146,8 @@ class AndroidSourceAdapter(Adapter):
             return outcome
 
         findings = [_retag(finding) for finding in outcome.findings]
+        gradle_findings, gradle_artifacts = _analyze_gradle(request.path, request.raw_dir)
+        findings.extend(gradle_findings)
         message = f"{len(findings)} Android source finding(s)"
         if not self.is_android_project(request.path):
             message += "; note: the path has no Android project markers"
@@ -148,8 +155,8 @@ class AndroidSourceAdapter(Adapter):
         return AdapterResult(
             status=outcome.status,
             findings=findings,
+            raw_artifacts={**outcome.raw_artifacts, **gradle_artifacts},
             evidence=outcome.evidence,
-            raw_artifacts=outcome.raw_artifacts,
             message=message,
             stderr_excerpt=outcome.stderr_excerpt,
             command=outcome.command,
@@ -163,6 +170,61 @@ class AndroidSourceAdapter(Adapter):
         if isinstance(payload, dict) and "findings" in payload:
             return list(payload["findings"])
         raise TypeError("AndroidSourceAdapter.parse expects Semgrep output or a result mapping")
+
+
+#: Build files that declare dependencies, and the catalog filename.
+_GRADLE_FILES = ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
+_CATALOG_FILE = "libs.versions.toml"
+
+
+def _analyze_gradle(path: Path, raw_dir: Path | None) -> tuple[list[Finding], dict[str, Path]]:
+    """Read every build file for dependencies and supply-chain problems (MOB-I).
+
+    The inventory is written beside the raw engine output, because it is the input an
+    advisory lookup would consume: matching versions against known vulnerabilities needs
+    a network round trip and consent, and a bundled list would be stale on arrival.
+    """
+    findings: list[Finding] = []
+    inventory = DependencyInventory()
+
+    for candidate in sorted(path.rglob("*")):
+        if not candidate.is_file() or candidate.name not in {*_GRADLE_FILES, _CATALOG_FILE}:
+            continue
+        try:
+            text = candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+
+        relative = candidate.relative_to(path).as_posix()
+        parsed = parse_gradle_dependencies(text, filename=candidate.name)
+        inventory.dependencies.extend(parsed.dependencies)
+        inventory.repositories.extend(parsed.repositories)
+
+        # Each finding must name the file it came from, so the report points at the
+        # build file rather than at a generic label.
+        for finding in parsed.findings:
+            findings.append(
+                finding.to_finding(
+                    asset_id=f"{_asset_container(path)}!{relative}",
+                    file_path=relative,
+                )
+            )
+
+    inventory.findings = []
+    artifacts: dict[str, Path] = {}
+    if raw_dir is not None and (inventory.dependencies or inventory.repositories):
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        target = raw_dir / "gradle-dependencies.json"
+        target.write_text(
+            json.dumps(inventory.to_dict(), indent=2, sort_keys=True), encoding="utf-8"
+        )
+        artifacts["gradle-dependencies"] = target
+    return findings, artifacts
+
+
+def _asset_container(path: Path) -> str:
+    """The name a build file's findings are filed under."""
+    return path.resolve().name or "android-source"
 
 
 def _retag(finding: Finding) -> Finding:
