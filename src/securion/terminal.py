@@ -191,11 +191,10 @@ def table_box() -> Box:
     return box.ROUNDED if _UNICODE_OK else box.ASCII
 
 
-#: Below this many columns Rich truncates the option-name column, so `--url` renders
-#: as `--u` and the help no longer says what the option is called. Measured: at 40
-#: columns Typer's table gives the name column four characters. A split pane or a
-#: phone SSH session is exactly that narrow, so the help is rendered at this floor
-#: and the terminal wraps it — a wrapped line is readable, a truncated name is not.
+#: Below this many columns Rich squeezes the option-name column until `--url` renders
+#: as `--u`, so `--help` stops naming the option. Measured: at 40 columns Typer's table
+#: gives the name column four characters. A split pane or a phone SSH session is
+#: exactly that narrow.
 _HELP_MIN_WIDTH = 100
 
 
@@ -208,8 +207,10 @@ def configure_typer_boxes(*, unicode_ok: bool) -> None:
     constructor is wrapped to inject the ASCII border when Unicode is unsafe
     (TERMINAL_UI_DESIGN.md section 10).
 
-    The width floor is applied for the same reason and was found the same way: a CI
-    failure showed `--url` missing from `--help` at 40 columns.
+    The width floor wraps ``_get_rich_console`` rather than setting ``MAX_WIDTH``.
+    ``MAX_WIDTH`` is read when the module is imported, which is too early to matter;
+    the console object returned here is what Rich lays the help out in, so setting the
+    width on it is honoured. A wrapped line is readable, a truncated option name is not.
     """
     global _UNICODE_OK
     from typer import rich_utils
@@ -219,9 +220,7 @@ def configure_typer_boxes(*, unicode_ok: bool) -> None:
     rich_utils.STYLE_OPTIONS_TABLE_BOX = box_name
     rich_utils.STYLE_COMMANDS_TABLE_BOX = box_name
 
-    # `MAX_WIDTH` is Typer's own hook for the console it builds for help output, so
-    # the floor belongs here rather than in a wrapper around a private function.
-    rich_utils.MAX_WIDTH = _HELP_MIN_WIDTH
+    _install_help_width_floor(rich_utils)
 
     if unicode_ok:
         rich_utils.Panel = _RICH_PANEL
@@ -232,6 +231,26 @@ def configure_typer_boxes(*, unicode_ok: bool) -> None:
         return _RICH_PANEL(*args, **kwargs)
 
     rich_utils.Panel = ascii_panel
+
+
+def _install_help_width_floor(rich_utils: Any) -> None:
+    """Give Typer's help console a minimum width, so option names survive.
+
+    Applied once: a second call would wrap the wrapper and the floor would be applied
+    twice, which is harmless but makes the module's state harder to reason about.
+    """
+    if getattr(rich_utils, "_securion_width_floor", False):
+        return
+
+    original = rich_utils._get_rich_console
+
+    def with_floor(stderr: bool = False) -> Any:
+        console = original(stderr=stderr)
+        console.width = max(console.width or 80, _HELP_MIN_WIDTH)
+        return console
+
+    rich_utils._get_rich_console = with_floor
+    rich_utils._securion_width_floor = True
 
 
 def severity_style(severity: str) -> str:
