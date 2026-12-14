@@ -24,17 +24,17 @@ handling, validation state, and HTML/JSON reporting.
 **From GitHub** (no ZIP download, no third-party package registry):
 
 ```bash
-python -m pip install "git+https://github.com/OWNER/REPOSITORY.git"
+python -m pip install "git+https://github.com/frs240/SecuriON.git"
 securion --version
 ```
 
-Replace `OWNER/REPOSITORY` with the repository you were given access to. A tagged
+Replace `frs240/SecuriON` with the repository you were given access to. A tagged
 release can be pinned the same way: `"git+https://…@v0.2.0"`.
 
 **From a checkout** (for development):
 
 ```bash
-git clone https://github.com/OWNER/REPOSITORY.git
+git clone https://github.com/frs240/SecuriON.git
 cd REPOSITORY
 python -m venv .venv
 # Windows
@@ -48,7 +48,7 @@ python -m pip install -e ".[dev]"
 **Upgrade and uninstall:**
 
 ```bash
-python -m pip install --upgrade --force-reinstall "git+https://github.com/OWNER/REPOSITORY.git"
+python -m pip install --upgrade --force-reinstall "git+https://github.com/frs240/SecuriON.git"
 python -m pip uninstall securion-cli
 ```
 

@@ -1,15 +1,13 @@
 # Releasing
 
-Two things cannot be done from inside this repository, and both are the owner's:
+One thing cannot be done from inside this repository: **claiming the PyPI project**.
+The name `securion-cli` was unclaimed when this was written, and configuring a trusted
+publisher needs your PyPI account. Everything else is prepared.
 
-1. **The repository URL.** `pyproject.toml` carries `https://github.com/OWNER/REPOSITORY`
-   as a deliberate placeholder. A published PyPI page with a guessed URL would be a real
-   broken link, so it is not guessed. Replace `OWNER/REPOSITORY` in `pyproject.toml` and
-   in the README before the first release.
-2. **The PyPI project.** The name `securion-cli` was still unclaimed on PyPI when this
-   was written. Claiming it and configuring a trusted publisher is a manual step.
+The repository URL is set to `https://github.com/frs240/SecuriON` in `pyproject.toml`,
+the README and this file.
 
-Everything else is automated.
+The release workflow is otherwise automated.
 
 ## What the workflow does
 
@@ -70,7 +68,7 @@ caught before anything reaches PyPI.
 ```bash
 python -m pip install securion-cli            # once published
 python -m pip install "securion-cli[pdf]"     # with PDF export
-python -m pip install "git+https://github.com/OWNER/REPOSITORY.git"   # from a tag or branch
+python -m pip install "git+https://github.com/frs240/SecuriON.git"   # from a tag or branch
 ```
 
 ## What is not published

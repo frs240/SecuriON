@@ -54,10 +54,9 @@ dev = [
 securion = "securion.main:app"
 
 [project.urls]
-# Placeholder until the owner sets the real repository. A fake URL published to PyPI
-# would be an actual broken link, so it is flagged here rather than guessed.
-Homepage = "https://github.com/OWNER/REPOSITORY"
-Issues = "https://github.com/OWNER/REPOSITORY/issues"
+Homepage = "https://github.com/frs240/SecuriON"
+Issues = "https://github.com/frs240/SecuriON/issues"
+Changelog = "https://github.com/frs240/SecuriON/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/securion"]
