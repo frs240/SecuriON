@@ -38,15 +38,15 @@ jobs:
       - name: Format check
         run: python -m ruff format --check .
 
-      # The engines are optional: tests that need one skip themselves when it is
-      # absent, so the suite must pass without installing Semgrep or pip-audit.
-      - name: Unit and integration tests (engines absent)
-        run: python -m pytest
-
       # TEMPORARY: geometry probe, with capture disabled so the output is visible.
       - name: Geometry probe
         run: python -m pytest -s tests/unit/test_geometry_probe.py
         continue-on-error: true
+
+      # The engines are optional: tests that need one skip themselves when it is
+      # absent, so the suite must pass without installing Semgrep or pip-audit.
+      - name: Unit and integration tests (engines absent)
+        run: python -m pytest
 
       - name: CLI smoke test
         run: |
