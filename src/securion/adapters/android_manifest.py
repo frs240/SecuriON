@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,11 +18,26 @@ from securion.android.apk import (
     ApkArchiveError,
     list_entries,
     open_apk,
+    read_entry,
     read_manifest,
     read_text_entry,
 )
 from securion.android.manifest import analyze_manifest, parse_manifest_bytes
-from securion.models import Evidence, EvidenceKind, Finding, ToolRunStatus
+from securion.android.network_config import (
+    NetworkConfigError,
+    analyse_network_config,
+    parse_network_config,
+)
+from securion.models import (
+    CodeLocation,
+    Confidence,
+    Evidence,
+    EvidenceKind,
+    Finding,
+    Severity,
+    ToolRunStatus,
+    ValidationStatus,
+)
 
 ADAPTER_ID = "securion-android-manifest"
 ADAPTER_VERSION = "1.0.0"
@@ -116,6 +132,7 @@ class AndroidManifestAdapter(Adapter):
 
             manifest = parse_manifest_bytes(manifest_bytes)
             findings = analyze_manifest(manifest)
+            findings.extend(_analyze_network_config(archive, manifest, entries))
             evidence = [
                 Evidence(
                     kind=EvidenceKind.MANIFEST_VALUE,
@@ -161,6 +178,113 @@ class AndroidManifestAdapter(Adapter):
         if isinstance(payload, (ApkRequest, Path, str)):
             return self.execute(payload).findings
         raise TypeError("AndroidManifestAdapter.parse expects a request, a path, or a result")
+
+
+#: Where a network security config may live inside an APK. The attribute names one path,
+#: but a build may package the same file under either prefix.
+_NETWORK_CONFIG_PREFIXES = ("res/xml/", "")
+
+
+def _analyze_network_config(
+    archive: zipfile.ZipFile, manifest: Any, entries: list[str]
+) -> list[Finding]:
+    """Read the config the manifest points at and report what it permits (MOB-D).
+
+    The manifest attribute is a resource reference such as `@xml/network_security_config`.
+    The file itself is what decides the policy: a manifest with
+    `usesCleartextTraffic="false"` whose config turns cleartext back on has permitted it.
+    Reading only the manifest is how that was missed.
+    """
+    reference = manifest.network_security_config
+    if not reference:
+        return []
+
+    name = reference.rsplit("/", 1)[-1]
+    candidate = next(
+        (
+            f"{prefix}{name}.xml"
+            for prefix in _NETWORK_CONFIG_PREFIXES
+            if f"{prefix}{name}.xml" in entries
+        ),
+        None,
+    )
+    if candidate is None:
+        return [
+            _network_finding(
+                rule_id="android.network-config-missing",
+                title="Manifest names a network security config the APK does not contain",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.MEDIUM,
+                detail=(
+                    f"AndroidManifest.xml sets android:networkSecurityConfig={reference!r}, "
+                    f"but no {name}.xml is packaged in the APK. The platform therefore "
+                    f"applies its defaults, not the policy the manifest appears to declare."
+                ),
+                recommendation=(
+                    "Confirm the config is packaged in the release build, and that its "
+                    "resource name matches the manifest reference."
+                ),
+                file_path=f"res/xml/{name}.xml",
+            )
+        ]
+
+    try:
+        raw = read_entry(archive, candidate)
+        parsed = parse_network_config(raw)
+    except NetworkConfigError as exc:
+        return [
+            _network_finding(
+                rule_id="android.network-config-malformed",
+                title="Network security config could not be parsed",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.HIGH,
+                detail=(
+                    f"{candidate} is present but unreadable: {exc}. What the app actually "
+                    f"enforces is therefore unknown from this artifact."
+                ),
+                recommendation=(
+                    "Check the file is valid network-security-config XML; an unparseable "
+                    "config is not the policy the manifest seems to declare."
+                ),
+                file_path=candidate,
+            )
+        ]
+
+    return [
+        outcome.to_finding(
+            asset_id=f"{manifest.package or 'app'}!{candidate}",
+            file_path=candidate,
+        )
+        for outcome in analyse_network_config(parsed)
+    ]
+
+
+def _network_finding(
+    *,
+    rule_id: str,
+    title: str,
+    severity: Severity,
+    confidence: Confidence,
+    detail: str,
+    recommendation: str,
+    file_path: str,
+) -> Finding:
+    return Finding(
+        title=title,
+        description=detail,
+        recommendation=recommendation,
+        category="network",
+        sub_category="network_security_config",
+        asset_id=file_path,
+        location=file_path,
+        code_location=CodeLocation(file_path=file_path, start_line=1),
+        severity=severity,
+        confidence=confidence,
+        validation_status=ValidationStatus.POTENTIAL,
+        source_adapter=ADAPTER_ID,
+        source_rule_id=rule_id,
+        cwe_ids=["CWE-319"],
+    )
 
 
 def _scan_packaged_text(
