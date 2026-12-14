@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.conftest import LocalServer, Route, write_scope
+from tests.conftest import LocalServer, Route, strip_ansi, write_scope
 from tests.conftest import scope_yaml as scope_yaml_for
 from typer.testing import CliRunner
 
@@ -36,8 +36,8 @@ class TestWebScanCommand:
     def test_help_documents_the_command(self) -> None:
         result = run(["web", "scan", "--help"])
         assert result.exit_code == 0
-        assert "--url" in result.stdout
-        assert "--scope" in result.stdout
+        assert "--url" in strip_ansi(result.stdout)
+        assert "--scope" in strip_ansi(result.stdout)
 
     def test_no_longer_reports_not_implemented(
         self, http_server: LocalServer, tmp_path: Path
@@ -569,7 +569,7 @@ class TestTlsAssessmentInWebScan:
 
     def test_tls_option_is_documented(self) -> None:
         result = run(["web", "scan", "--help"])
-        assert "--tls" in result.stdout
+        assert "--tls" in strip_ansi(result.stdout)
 
 
 class TestExtendedChecksReachTheReport:

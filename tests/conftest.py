@@ -175,3 +175,17 @@ __all__ = [
     "scope_yaml",
     "write_scope",
 ]
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI escape sequences from captured output.
+
+    GitHub Actions sets `FORCE_COLOR`, so Typer styles its help output there and not on
+    a Windows runner. Rich wraps the styling *inside* an option name —
+    `\\x1b[1;36m-\\x1b[0m\\x1b[1;36m-apk\\x1b[0m` — so `"--apk" in stdout` fails even though
+    the text a user reads is correct. Assertions on help text must strip the styling
+    first; this is why every `--help` assertion failed on Linux CI and nowhere else.
+    """
+    import re
+
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)

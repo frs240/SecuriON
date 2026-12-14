@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from rich.console import Console
+from tests.conftest import strip_ansi
 
 from securion.terminal import (
     ASCII_FALLBACK,
@@ -81,7 +82,10 @@ class TestColorDetection:
         monkeypatch.delenv("FORCE_COLOR", raising=False)
         assert supports_color(stream=FakeStream("utf-8", tty=True)) is False
 
-    def test_non_tty_has_no_color(self) -> None:
+    def test_non_tty_has_no_color(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The runner may export FORCE_COLOR; this test is about the stream, not the env."""
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
+        monkeypatch.delenv("NO_COLOR", raising=False)
         assert supports_color(stream=FakeStream("utf-8", tty=False)) is False
 
     def test_force_color_env_overrides_non_tty(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -282,6 +286,6 @@ def test_a_zero_width_stream_still_renders_readable_output() -> None:
     console.print("--scope Authorization scope file.")
 
     rendered = console.file.getvalue()
-    assert "--url" in rendered
+    assert "--url" in strip_ansi(rendered)
     assert "--scope" in rendered
     assert console.width >= 80

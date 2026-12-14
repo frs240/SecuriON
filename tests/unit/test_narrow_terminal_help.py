@@ -15,6 +15,7 @@ import os
 from unittest.mock import patch
 
 import pytest
+from tests.conftest import strip_ansi
 from typer.testing import CliRunner
 
 from securion.main import app
@@ -23,10 +24,15 @@ runner = CliRunner()
 
 
 def help_output(args: list[str], *, columns: int) -> str:
+    """Help text with styling removed.
+
+    GitHub Actions sets `FORCE_COLOR`, and Rich then wraps the styling inside an option
+    name, so a raw `in` test fails while the text a user reads is correct.
+    """
     with patch.dict(os.environ, {"COLUMNS": str(columns)}):
         result = runner.invoke(app, args)
     assert result.exit_code == 0, result.stdout
-    return result.stdout
+    return strip_ansi(result.stdout)
 
 
 class TestNarrowTerminal:

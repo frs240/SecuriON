@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+from tests.conftest import strip_ansi
 from typer.testing import CliRunner
 
 from securion.adapters.semgrep import DEFAULT_RULE_PACK
@@ -41,12 +42,12 @@ class TestCommandSurface:
     def test_help_documents_the_command(self) -> None:
         result = run(["code", "scan", "--help"])
         assert result.exit_code == 0
-        assert "--path" in result.stdout
-        assert "--adapters" in result.stdout
+        assert "--path" in strip_ansi(result.stdout)
+        assert "--adapters" in strip_ansi(result.stdout)
 
     def test_help_lists_the_advisory_opt_in(self) -> None:
         result = run(["code", "scan", "--help"])
-        assert "--allow-advisory-network" in result.stdout
+        assert "--allow-advisory-network" in strip_ansi(result.stdout)
 
     def test_no_longer_reports_not_implemented(self) -> None:
         """Phase 2 replaces the Phase 1 stub for this command."""
