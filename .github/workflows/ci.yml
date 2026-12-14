@@ -95,9 +95,13 @@ jobs:
           mkdir -p /tmp/sec-e2e/src
           cp tests/fixtures/codebase/vulnerable.py /tmp/sec-e2e/src/app.py
 
-          # `python -m securion` rather than the console script: the entry point is
-          # only guaranteed to be on PATH after an install, and a 127 here would look
-          # like a scan failure rather than a missing command.
+          # `python -m` proves the module entry point works, which the console script
+          # does not. It must be the same interpreter the install went into, so the
+          # check runs first: on a runner where `python` resolves elsewhere, a bare
+          # `python -m securion` prints "No module named securion" to stderr, writes an
+          # empty file, and the failure reads as a broken scan.
+          python -c "import securion, sys; print('interpreter:', sys.executable); print('package:', securion.__file__)"
+
           # Exit 1 means "findings present", which is the expected outcome.
           python -m securion code scan --path /tmp/sec-e2e --data-dir /tmp/sec-e2e/data \
             --adapters semgrep --format json > /tmp/sec-e2e/out.json
@@ -110,10 +114,10 @@ jobs:
             exit 1
           fi
 
-          echo "--- diagnostic ---"
-          pwd
-          ls -la /tmp/sec-e2e/src
-          python -c "import json,sys; d=json.load(open(sys.argv[1])); print('paths:', sorted({f['code_location']['file_path'] for f in d.get('findings',[])}))" /tmp/sec-e2e/out.json || echo "could not read the document"
+          if [ ! -s /tmp/sec-e2e/out.json ]; then
+            echo "scan produced no output; the interpreter cannot import securion"
+            exit 1
+          fi
 
           python scripts/verify_scan_output.py /tmp/sec-e2e/out.json src/app.py
 
