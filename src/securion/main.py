@@ -510,8 +510,10 @@ def engines_list(
         _render_detections(detections)
         console.print()
         console.print(
-            "[dim]SecuriON detects engines; it does not install them. Each engine is a "
-            "separate tool with its own runtime and licence.[/dim]"
+            "[dim]SecuriON detects every engine and can install one that ships as a pip "
+            "package, after showing the plan. Engines distributed as release binaries or "
+            "services are installed by you from their official source; each is a separate "
+            "tool with its own runtime and licence.[/dim]"
         )
     else:
         console.print(f"unknown format {format!r}; choose table or json.")
