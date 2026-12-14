@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from tests.conftest import strip_ansi
 from typer.testing import CliRunner
 
 from securion.main import app
@@ -146,8 +147,12 @@ class TestSetupInstall:
     def test_installing_without_yes_shows_the_plan_and_changes_nothing(self, tmp_path) -> None:
         result = run("setup", "semgrep", "--data-dir", str(tmp_path))
 
-        assert "pip install" in result.stdout
-        assert "https://" in result.stdout
+        # Collapse whitespace: a narrow terminal wraps the command across lines, so the
+        # literal "pip install" can appear as "pip \ninstall". The text is correct; an
+        # assertion on the raw string measures the terminal width instead.
+        output = " ".join(strip_ansi(result.stdout).split())
+        assert "pip install" in output
+        assert "https://" in output
         # Nothing ran: no engine appeared, and no child process was started.
         assert result.exit_code in {0, 3}
 
