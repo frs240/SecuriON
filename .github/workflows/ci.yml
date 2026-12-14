@@ -92,24 +92,25 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+
           mkdir -p /tmp/sec-e2e/src
           cp tests/fixtures/codebase/vulnerable.py /tmp/sec-e2e/src/app.py
 
           # `python -m` proves the module entry point works, which the console script
-          # does not. It must be the same interpreter the install went into, so the
-          # check runs first: on a runner where `python` resolves elsewhere, a bare
-          # `python -m securion` prints "No module named securion" to stderr, writes an
-          # empty file, and the failure reads as a broken scan.
-          python -c "import securion, sys; print('interpreter:', sys.executable); print('package:', securion.__file__)"
+          # does not, and naming the interpreter makes a wrong one obvious.
+          python -c "import securion, sys; print('interpreter:', sys.executable)"
 
-          # Exit 1 means "findings present", which is the expected outcome.
+          # `|| rc=$?` rather than a bare call. GitHub runs a `bash` step with `-e`
+          # regardless of what the script sets, and this scan is *expected* to exit 1
+          # ("findings present"). With `-e` the shell died on the successful scan before
+          # the next line, so the step failed with no output and looked like a broken
+          # scan instead of the intended result.
+          rc=0
           python -m securion code scan --path /tmp/sec-e2e --data-dir /tmp/sec-e2e/data \
-            --adapters semgrep --format json > /tmp/sec-e2e/out.json
-          rc=$?
+            --adapters semgrep --format json > /tmp/sec-e2e/out.json || rc=$?
 
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
             echo "unexpected exit code: $rc"
-            echo "--- stdout ---"
             cat /tmp/sec-e2e/out.json || true
             exit 1
           fi
