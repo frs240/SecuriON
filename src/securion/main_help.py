@@ -32,13 +32,14 @@ Available now
   securion mobile source --path DIR
   securion scan list
   securion report show SCAN_ID
-  securion report export SCAN_ID --format html|json|sarif
+  securion report export SCAN_ID --format html|json|sarif|pdf
   securion report compare BASELINE_ID CURRENT_ID
   securion report demo
   securion engines list
   securion engines info ENGINE
   securion setup --check
   securion setup ENGINE [--yes|--dry-run]
+  securion setup ENGINE --from-url URL --checksum DIGEST --yes
   securion update [--yes|--dry-run]
 
 Available commands
