@@ -21,6 +21,7 @@ DOC = Path(__file__).resolve().parents[1] / "docs" / "THIRD_PARTY_LICENSES.md"
 #: Everything a SecuriON install pulls in, plus the dev tooling. Kept explicit so a
 #: new transitive dependency shows up as "not installed" rather than silently missing.
 RUNTIME = [
+    "defusedxml",
     "typer",
     "rich",
     "pydantic",
@@ -39,7 +40,7 @@ DEV = ["pytest", "ruff", "build", "hatchling"]
 
 #: The optional `pdf` extra and what it brings. Listed separately: a user who installs
 #: without the extra does not have them on disk.
-PDF_EXTRA = ["fpdf2", "defusedxml", "fonttools", "Pillow"]
+PDF_EXTRA = ["fpdf2", "fonttools", "Pillow"]
 
 #: Engines are separate processes with their own licences; SecuriON bundles none of
 #: them. Listed so the report does not imply they are part of the package.

@@ -104,7 +104,7 @@ securion                       # interactive menu (TTY only)
 | **`securion mobile source --path DIR`** | **Analyze Android Java/Kotlin source (Phase 4)** |
 | `securion scan list` | List persisted scans |
 | `securion report show SCAN_ID` | Terminal summary from stored results |
-| `securion report export SCAN_ID --format html\|json\|sarif` | Export from stored results |
+| `securion report export SCAN_ID --format html\|json\|sarif\|pdf` | Export from stored results |
 | `securion report compare BASELINE CURRENT` | What changed between two stored scans |
 | `securion report demo` | Persist an empty demo scan and export it |
 | `securion engines list` | Detect external engines; installs nothing |
@@ -126,7 +126,20 @@ securion setup --check           # exit 3 if anything required is missing
 securion setup semgrep           # prints the exact pip command; installs nothing
 securion setup semgrep --yes     # installs, then detects again to verify
 securion setup --all --dry-run   # plan for every engine, installs nothing
+securion setup gitleaks --from-url <official https URL> --checksum <published digest> --yes
 ```
+
+Engines that ship as release binaries need the official URL and its published checksum
+supplied by you. SecuriON will not guess either: an asset name changes per release, and
+an unverified binary is not installed. The download is HTTPS-only and streamed, the
+digest is checked while streaming, and a mismatch, a timeout or a connection drop leaves
+nothing behind. The archive is refused if it would escape its install directory or
+contain a link. Success is confirmed by detecting the engine again.
+
+PDF export needs the optional extra: `python -m pip install "securion-cli[pdf]"`.
+Without it, `--format pdf` exits 3 and prints that line. The extra carries fpdf2
+(LGPL-3.0-only) and its font stack; every report is also available in HTML, JSON and
+SARIF without it.
 
 Detection comes first: an engine that is already usable is never reinstalled. Without
 `--yes` nothing is installed — the command shows the argv, the official source and the

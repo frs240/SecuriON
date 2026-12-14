@@ -77,9 +77,10 @@ checks their contents, and runs the CLI from a clean install.
 
 ## 5. Things a later release needs (not blockers for this one)
 
-- **PDF reports.** HTML prints correctly; a PDF renderer buys nothing here.
-- **PyPI publication.** Needs the owner to claim the project name and configure a
-  trusted publisher. The workflow deliberately does not attempt it.
+- **PyPI publication.** The workflow and metadata are ready and verified locally
+  (`twine check` passes, the wheel carries PEP 639 licence metadata, `securion-cli` was
+  unclaimed). Claiming the name and configuring the trusted publisher is the owner's,
+  as `docs/RELEASING.md` describes.
 - **`pip install git+https://…`** — the sdist path is verified; the URL needs a public
   repository.
 
@@ -96,6 +97,8 @@ environment reports more than the shipped one.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
+| Release-binary installer with checksum verification | DONE | `engines/download.py`, `engines/binary.py`; HTTPS only, digest streamed, archive escape and link refusal, cleaned up on failure |
+| PDF export | DONE | `reporting/pdf.py`; optional `[pdf]` extra, exit 3 with the install line when absent |
 | V2 §5 provenance on every finding | DONE | `models/provenance.py`, `core/provenance.py`; stamped on the code, web, APK and Android-source paths |
 | V2 §7 coverage table | DONE | `reporting/coverage.py`; one row per engine run, JSON and HTML from one document |
 | V2.1 §3 engine detection | DONE | `engines/`; six engines, V2 status vocabulary, `engines list`/`info` |
@@ -105,8 +108,15 @@ environment reports more than the shipped one.
 | V2.1 §6 setup registry | DONE | advisory JSON cache, revalidated on every detect, no credential field |
 | V2.1 §9 consent and `--dry-run` | DONE | nothing runs without `--yes`; `--dry-run` prints the argv and stops |
 
-Still absent: cross-engine correlation, the downloader and its checksum verification,
-and every Phase 5 capability.
+| WEB-A checks | DONE | password over HTTP, CSRF token, cache control, cookie prefix, default-credential notice |
+| WEB-D checks | PARTIAL | inline handlers against the CSP and sniffable JSON; runtime confirmation is not implemented |
+| WEB-G checks | DONE | mixed content, directory listing, exposed config; 22 checks per response |
+| MOB-D network security config | DONE | the file the manifest names is read and analysed |
+| MOB-F deep links and providers | DONE | unverified links, custom schemes, `grantUriPermissions` pass-on |
+| MOB-I dependency inventory | PARTIAL | Gradle files and version catalogs; no CVE matching, which needs an advisory lookup |
+
+Still absent: every Phase 5 capability, CVE matching for Android dependencies, and a
+runtime confirmation for XSS.
 
 ## 7. What is *not* implemented — do not describe it as working
 

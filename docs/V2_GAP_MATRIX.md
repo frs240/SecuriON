@@ -19,15 +19,25 @@ user's instruction and is not counted against the release.
 | --- | --- | --- | --- |
 | WEB-A authentication flow | PLANNED | manual-assisted | No test accounts, no auth workflow modelling |
 | WEB-A session cookie flags | IMPLEMENTED_AND_TESTED | SecuriON (passive) | `net/checks.py` reads `Secure`/`HttpOnly`/`SameSite` off a response |
+| WEB-A password over plain HTTP | IMPLEMENTED_AND_TESTED | SecuriON (passive) | `net/web_checks.py`; fires only on an HTTP response containing a password field |
+| WEB-A CSRF token on a POST form | IMPLEMENTED_AND_TESTED | SecuriON (passive) | flags a POST form with hidden fields and no token-shaped field, as `needs_review` |
+| WEB-A authenticated response caching | IMPLEMENTED_AND_TESTED | SecuriON (passive) | session-like cookie without `Cache-Control: no-store` |
+| WEB-A `__Host-` cookie prefix | IMPLEMENTED_AND_TESTED | SecuriON (passive) | `informational`: hardening, not a vulnerability |
+| WEB-A default-credential notice | IMPLEMENTED_AND_TESTED | SecuriON (passive) | reports that a page advertises a default; never tests the credential |
 | WEB-A account enumeration | PLANNED | — | needs bounded differential requests |
 | WEB-B IDOR / BOLA / BFLA | PLANNED | manual-assisted | Requires two authorized identities; not modelled |
 | WEB-C injection at runtime | PLANNED | ZAP active | Deliberately not enabled: active scanning sends payloads |
 | WEB-C injection in source | IMPLEMENTED_AND_TESTED | Semgrep rules | SQL, command, deserialization, path traversal |
-| WEB-D XSS (reflected/stored/DOM) | PLANNED | manual/ZAP active | Static indicator rule exists (`securion.python.xss.raw-html-response`); no runtime confirmation |
+| WEB-D XSS (reflected/stored/DOM) | PARTIAL | SecuriON (passive) + Semgrep | runtime confirmation is NOT_IMPLEMENTED (needs payloads); static indicators and inline-handler detection are implemented |
+| WEB-D inline handlers against the CSP | IMPLEMENTED_AND_TESTED | SecuriON (passive) | silent when `script-src` excludes `unsafe-inline` |
+| WEB-D sniffable JSON | IMPLEMENTED_AND_TESTED | SecuriON (passive) | silent when `nosniff` is set |
 | WEB-E SSRF, LFI/RFI, XXE, file upload | PLANNED | — | Only the static path-traversal indicator exists |
 | WEB-E debug / info disclosure | PARTIAL | SecuriON + rules | `debug-enabled` rule; server banner and missing headers observed passively |
 | WEB-F API security | NOT_IMPLEMENTED | — | `api scan` exits 3 |
-| WEB-G TLS / HSTS / CSP / headers / CORS | PARTIAL | SecuriON (passive) | TLS inspection (`net/tls.py`) and several header checks are implemented and tested; CORS and HSTS are not |
+| WEB-G TLS / HSTS / CSP / headers / CORS | IMPLEMENTED_AND_TESTED | SecuriON (passive) | TLS inspection (`net/tls.py`), HSTS, CSP, `nosniff`, clickjacking, Referrer-Policy, CORS — 22 checks run per response |
+| WEB-G mixed content | IMPLEMENTED_AND_TESTED | SecuriON (passive) | HTTPS page referencing `http://` sub-resources |
+| WEB-G directory listing | IMPLEMENTED_AND_TESTED | SecuriON (passive) | matches a generated index, not the word "index" |
+| WEB-G exposed config or key file | IMPLEMENTED_AND_TESTED | SecuriON (passive) | `.env`, `.git/config`, keys, backups — 200 with a body |
 | WEB-G vulnerable components | IMPLEMENTED_AND_TESTED | pip-audit (consent-gated) | Python ecosystems only; OSV-Scanner multi-ecosystem coverage is not present |
 | WEB-H business logic | PLANNED | manual-assisted | Out of scope for any scanner; must stay NOT_RUN without scenarios |
 
@@ -36,7 +46,7 @@ user's instruction and is not counted against the release.
 | Check | Status | Engine | Notes |
 | --- | --- | --- | --- |
 | MOB-A manifest structure, permissions, exported components, debuggable/backup | IMPLEMENTED_AND_TESTED | built-in binary-XML parser | Verified against an `aapt2`-built APK with 8 findings |
-| MOB-A network security config / cleartext | PARTIAL | built-in | manifest-level flags read; the `network_security_config.xml` file itself is not parsed |
+| MOB-A network security config / cleartext | IMPLEMENTED_AND_TESTED | built-in | `android/network_config.py` reads the file the manifest names: base-config cleartext, per-domain exceptions, user-CA-only trust, debug-overrides; a missing or unparseable config is reported |
 | MOB-A embedded secrets / hardcoded credentials | IMPLEMENTED_AND_TESTED | built-in secrets scanner | scrapes APK text entries |
 | MOB-A vulnerable libraries | NOT_IMPLEMENTED | — | needs a DEX/native inventory |
 | MOB-B Java/Kotlin source rules | IMPLEMENTED_AND_TESTED | Semgrep + 15-rule pack | verified from a pip install, 13 findings on the fixture |
@@ -44,10 +54,10 @@ user's instruction and is not counted against the release.
 | MOB-C local storage | PARTIAL | static rules | `shared-preferences-secret` and `external-storage` rules; runtime storage behaviour NOT_RUN |
 | MOB-D network communication | PARTIAL | static rules | `tls-validation-disabled` rule; no traffic interception |
 | MOB-E authentication/session | PLANNED | — | requires runtime plus test accounts |
-| MOB-F IPC / exported components / intents | PARTIAL | manifest parser + rules | exported components from the manifest; `implicit-intent-secret`, `intent-redirect` rules |
+| MOB-F IPC / exported components / intents | IMPLEMENTED_AND_TESTED | manifest parser + rules | exported components; unverified deep links (no `autoVerify`); custom-scheme links; `grantUriPermissions` pass-on; `implicit-intent-secret` and `intent-redirect` rules |
 | MOB-G runtime / dynamic behaviour | NOT_IMPLEMENTED | ADB | `mobile runtime` exits 3; user deferred it |
 | MOB-H mobile backend/API | NOT_IMPLEMENTED | — | requires separate authorization of the API host |
-| MOB-I dependencies / third-party SDKs | NOT_IMPLEMENTED | — | no DEX/library inventory |
+| MOB-I dependencies / third-party SDKs | PARTIAL | built-in | `android/gradle.py` reads every Gradle file and version catalog: dynamic versions, snapshots, cleartext and shut-down repositories. No CVE matching — that needs an advisory lookup and consent; the inventory is its input. No DEX/native library inventory |
 
 ## 3. Finding provenance (V2 §5)
 

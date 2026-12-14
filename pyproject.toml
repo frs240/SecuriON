@@ -32,6 +32,11 @@ dependencies = [
     "pydantic>=2.7",
     "PyYAML>=6",
     "platformdirs>=4",
+    # Imported by the APK network-config parser. It is a small, pure-Python XML
+    # hardening library and the parser handles an untrusted artifact, so this is a
+    # runtime dependency rather than an optional one: a core check must not depend on
+    # an extra.
+    "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]

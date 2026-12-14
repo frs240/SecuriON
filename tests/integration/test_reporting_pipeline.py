@@ -338,7 +338,7 @@ class TestExportDoesNotRescan:
         result = reports.load(tmp_path, scan_id)
         assert result is not None
         with pytest.raises(ValueError, match="unsupported format"):
-            reports.export(result, "pdf")
+            reports.export(result, "docx")
 
 
 class TestReproducibility:

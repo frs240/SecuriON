@@ -75,14 +75,26 @@ class TestProcessExitCodes:
         import sys
         import tomllib
 
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         declared = {
             name.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
-            for name in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
-                "project"
-            ]["dependencies"]
+            for name in project["dependencies"]
+        }
+        # An optional extra may be imported inside a guarded block, which is how PDF and
+        # the defensive XML parser are wired: absent them, the feature degrades with a
+        # message instead of failing at import.
+        optional = {
+            name.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
+            for group in (project.get("optional-dependencies") or {}).values()
+            for name in group
         }
         # Import name -> distribution name, where they differ.
-        renames = {"yaml": "pyyaml", "pydantic_core": "pydantic"}
+        renames = {
+            "yaml": "pyyaml",
+            "pydantic_core": "pydantic",
+            "fpdf": "fpdf2",
+            "defusedxml": "defusedxml",
+        }
 
         offenders: set[str] = set()
         for path in (ROOT / "src" / "securion").rglob("*.py"):
@@ -99,10 +111,13 @@ class TestProcessExitCodes:
                     if top in sys.stdlib_module_names or top == "securion":
                         continue
                     distribution = renames.get(top, top).lower()
-                    if distribution not in declared:
+                    if distribution not in declared | optional:
                         offenders.add(f"{path.name}: {top}")
 
-        assert not offenders, "undeclared direct imports: " + ", ".join(sorted(offenders))
+        assert not offenders, (
+            "undeclared direct imports (neither a dependency nor an extra): "
+            + ", ".join(sorted(offenders))
+        )
 
     def test_stdout_stays_parseable_json(self, tmp_path: Path) -> None:
         """Logs go to stderr, so `| jq` works."""
