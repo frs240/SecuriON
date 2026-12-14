@@ -1,3 +1,0 @@
-Baca dan ikuti dokumen docs/TERMINAL_UI_DESIGN.md. Implementasikan seluruh desain tampilan terminal SecuriON, termasuk loading spinner, progress bar, status integrasi OWASP ZAP dan MobSF, tampilan temuan, serta summary hasil scan.
-
-Pisahkan kode terminal UI dari scanning engine. Semua animasi dan progress harus berdasarkan status proses yang benar-benar berjalan, bukan simulasi. Pastikan tampilan kompatibel dengan Windows dan Linux serta memiliki fallback untuk terminal yang tidak mendukung animasi.
