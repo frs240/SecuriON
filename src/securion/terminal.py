@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import os
+import shutil
 import sys
 from typing import Any, TextIO
 
@@ -175,7 +176,13 @@ def make_console(
     """
     target = stream if stream is not None else sys.stdout
     use_color = supports_color(no_color=no_color, stream=target)
-    return Console(
+    # An explicit width is honoured exactly: a caller that asks for 40 is testing the
+    # narrow case on purpose. Only a detected width is floored, because Rich reads it
+    # from the standard streams — pipes of an unknown size on a CI runner — and a very
+    # small answer loses whole words rather than moving a line break. `width` alone is
+    # not enough: `Console.width` returns the stored value only when a height is stored
+    # alongside it, so both are set.
+    console = Console(
         theme=THEME,
         file=target,
         width=width,
@@ -184,6 +191,18 @@ def make_console(
         highlight=False,
         soft_wrap=False,
     )
+    if width is None and console.size.width < _MIN_RENDER_WIDTH:
+        console._width = _MIN_RENDER_WIDTH + 1
+        console._height = console.size.height or 24
+    return console
+
+
+def _detected_width(stream: TextIO) -> int:
+    """The stream's width, or the floor when it cannot be measured."""
+    try:
+        return shutil.get_terminal_size((_MIN_RENDER_WIDTH, 24)).columns
+    except (OSError, ValueError):  # pragma: no cover - defensive
+        return _MIN_RENDER_WIDTH
 
 
 def table_box() -> Box:
@@ -191,14 +210,30 @@ def table_box() -> Box:
     return box.ROUNDED if _UNICODE_OK else box.ASCII
 
 
-def configure_typer_boxes(*, unicode_ok: bool) -> None:
-    """Choose Typer's help-panel borders for the current terminal.
+#: Below this many columns Rich squeezes the option-name column until `--url` renders
+#: as `--u`, so `--help` stops naming the option. Measured: at 40 columns Typer's table
+#: gives the name column four characters. A split pane or a phone SSH session is
+#: exactly that narrow.
+_HELP_MIN_WIDTH = 100
 
-    Rich renders help panels with U+2500-family glyphs that a cp1252 console
-    turns into mojibake, and neither ``Console(safe_box=...)`` nor a table-styles
-    setting changes the *panel* border. Typer does not expose the Panel box, so
-    the panel constructor is wrapped to inject the ASCII border when Unicode is
-    unsafe (TERMINAL_UI_DESIGN.md section 10).
+#: The floor for every console this module builds. Lower than the help floor because a
+#: findings block reads fine at 80; the help table does not.
+_MIN_RENDER_WIDTH = 80
+
+
+def configure_typer_boxes(*, unicode_ok: bool) -> None:
+    """Choose Typer's help-panel borders for the current terminal, and floor its width.
+
+    Rich renders help panels with U+2500-family glyphs that a cp1252 console turns
+    into mojibake, and neither ``Console(safe_box=...)`` nor a table-styles setting
+    changes the *panel* border. Typer does not expose the Panel box, so the panel
+    constructor is wrapped to inject the ASCII border when Unicode is unsafe
+    (TERMINAL_UI_DESIGN.md section 10).
+
+    The width floor wraps ``_get_rich_console`` rather than setting ``MAX_WIDTH``.
+    ``MAX_WIDTH`` is read when the module is imported, which is too early to matter;
+    the console object returned here is what Rich lays the help out in, so setting the
+    width on it is honoured. A wrapped line is readable, a truncated option name is not.
     """
     global _UNICODE_OK
     from typer import rich_utils
@@ -207,6 +242,8 @@ def configure_typer_boxes(*, unicode_ok: bool) -> None:
     box_name = "ROUNDED" if unicode_ok else "ASCII"
     rich_utils.STYLE_OPTIONS_TABLE_BOX = box_name
     rich_utils.STYLE_COMMANDS_TABLE_BOX = box_name
+
+    _install_help_width_floor(rich_utils)
 
     if unicode_ok:
         rich_utils.Panel = _RICH_PANEL
@@ -217,6 +254,36 @@ def configure_typer_boxes(*, unicode_ok: bool) -> None:
         return _RICH_PANEL(*args, **kwargs)
 
     rich_utils.Panel = ascii_panel
+
+
+def _install_help_width_floor(rich_utils: Any) -> None:
+    """Give Typer's help console a minimum width, so option names survive.
+
+    Applied once: a second call would wrap the wrapper and the floor would be applied
+    twice, which is harmless but makes the module's state harder to reason about.
+    """
+    if getattr(rich_utils, "_securion_width_floor", False):
+        return
+
+    original = rich_utils._get_rich_console
+
+    def with_floor(stderr: bool = False) -> Any:
+        console = original(stderr=stderr)
+        # `Console.width` reads `size`, and `size` returns the stored `_width` only when
+        # `_height` is set too. Assigning `width` alone therefore changes nothing: Rich
+        # goes on to measure the real standard streams, which on a CI runner are pipes of
+        # an unknown width. Setting both pins the geometry, which is the point — this is
+        # what made `--help` lose its option names on Linux and not on Windows.
+        # One column is deducted for a legacy Windows console, so the pinned value is
+        # raised by one and the visible width still meets the floor.
+        detected = console.size.width
+        if detected < _HELP_MIN_WIDTH:
+            console._width = _HELP_MIN_WIDTH + 1
+            console._height = console.size.height or 24
+        return console
+
+    rich_utils._get_rich_console = with_floor
+    rich_utils._securion_width_floor = True
 
 
 def severity_style(severity: str) -> str:

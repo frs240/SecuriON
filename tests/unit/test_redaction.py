@@ -5,17 +5,15 @@ from __future__ import annotations
 import logging
 
 import pytest
+from tests.fixtures.fake_credentials import (
+    FAKE_AWS_KEY,
+    FAKE_GITHUB_TOKEN,
+    FAKE_PRIVATE_KEY,
+    FAKE_SLACK_TOKEN,
+    FAKE_STRIPE_KEY,
+)
 
 from securion.evidence.redact import Redactor, install_redaction_filter
-
-FAKE_GITHUB_TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
-FAKE_AWS_KEY = "<removed-from-history>"
-FAKE_SLACK = "<removed-from-history>"
-FAKE_PRIVATE_KEY = (
-    "<pem-header-removed>\n"
-    "MIIEowIBAAKCAQEA1234567890abcdefghijklmnopqrstuvwxyz\n"
-    "-----END RSA PRIVATE KEY-----"
-)
 
 
 @pytest.fixture
@@ -29,8 +27,8 @@ class TestSecretPatterns:
         [
             FAKE_GITHUB_TOKEN,
             FAKE_AWS_KEY,
-            FAKE_SLACK,
-            "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc",
+            FAKE_SLACK_TOKEN,
+            FAKE_STRIPE_KEY,
         ],
     )
     def test_known_token_formats_are_masked(self, redactor: Redactor, secret: str) -> None:

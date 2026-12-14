@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from tests.conftest import strip_ansi
 from typer.testing import CliRunner
 
 from securion.main import app
@@ -45,7 +46,7 @@ class TestCommandSurface:
     def test_help_documents_the_command(self) -> None:
         result = run(["mobile", "scan", "--help"])
         assert result.exit_code == 0
-        assert "--apk" in result.stdout
+        assert "--apk" in strip_ansi(result.stdout)
 
     def test_no_longer_reports_not_implemented(self, tmp_path: Path) -> None:
         result = scan(tmp_path)
@@ -330,7 +331,7 @@ class TestMobileSourceCommand:
     def test_help_documents_the_command(self) -> None:
         result = run(["mobile", "source", "--help"])
         assert result.exit_code == 0
-        assert "--path" in result.stdout
+        assert "--path" in strip_ansi(result.stdout)
 
     def test_missing_path_exits_two(self, tmp_path: Path) -> None:
         result = run(

@@ -14,9 +14,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from securion.adapters.base import Adapter, AdapterResult
+from securion.adapters.base import Adapter, AdapterCapability, AdapterResult
 from securion.adapters.registry import AdapterRegistry, build_default_registry
 from securion.core.logging import get_logger
+from securion.core.provenance import stamp as stamp_findings
 from securion.models import (
     Evidence,
     Finding,
@@ -28,6 +29,17 @@ from securion.models import (
 )
 
 logger = get_logger("orchestrator")
+
+
+def _artifact_for(adapter_id: str, outcome: AdapterResult) -> str | None:
+    """The raw artifact a finding came from, as a report-relative path.
+
+    ``None`` when the adapter wrote nothing — a built-in check has no raw output to
+    point at, and a made-up path would be worse than an absent one.
+    """
+    for path in outcome.raw_artifacts.values():
+        return f"raw/{adapter_id}/{path.name}"
+    return None
 
 
 class PolicyRefusal(RuntimeError):
@@ -272,6 +284,17 @@ class Orchestrator:
         result.scan.tool_versions[adapter_id] = availability.version or "unknown"
         for finding in outcome.findings:
             finding.scan_id = result.scan.scan_id
+        stamp_findings(
+            outcome.findings,
+            engine=adapter.descriptor.display_name,
+            engine_version=availability.version,
+            capabilities=adapter.descriptor.capabilities,
+            active=adapter.descriptor.active,
+            observed_at=datetime.now(UTC),
+            target=url,
+            profile=result.scan.profile,
+            artifact=_artifact_for(adapter_id, outcome),
+        )
         result.findings.extend(outcome.findings)
         result.evidence.extend(outcome.evidence)
         result.artifacts.update(outcome.raw_artifacts)
@@ -320,6 +343,15 @@ class Orchestrator:
         findings = _tls_findings(outcomes, url)
         for finding in findings:
             finding.scan_id = result.scan.scan_id
+        stamp_findings(
+            findings,
+            engine="SecuriON TLS probe",
+            engine_version=observation.version or None,
+            capabilities=frozenset({AdapterCapability.WEB_PASSIVE}),
+            observed_at=datetime.now(UTC),
+            target=url,
+            profile=result.scan.profile,
+        )
         result.findings.extend(findings)
 
         result.tool_runs.append(
@@ -386,6 +418,17 @@ class Orchestrator:
         result.scan.tool_versions["semgrep-source"] = availability.version or "unknown"
         for finding in outcome.findings:
             finding.scan_id = result.scan.scan_id
+        stamp_findings(
+            outcome.findings,
+            engine="Semgrep (source pass)",
+            engine_version=availability.version,
+            capabilities=adapter.descriptor.capabilities,
+            active=adapter.descriptor.active,
+            observed_at=datetime.now(UTC),
+            target=source.as_posix(),
+            profile=result.scan.profile,
+            artifact=_artifact_for("semgrep-source", outcome),
+        )
         result.findings.extend(outcome.findings)
         result.evidence.extend(outcome.evidence)
         result.artifacts.update(outcome.raw_artifacts)
@@ -507,6 +550,17 @@ class Orchestrator:
         if outcome.findings:
             for finding in outcome.findings:
                 finding.scan_id = result.scan.scan_id
+            stamp_findings(
+                outcome.findings,
+                engine=descriptor.display_name,
+                engine_version=availability.version,
+                capabilities=descriptor.capabilities,
+                active=descriptor.active,
+                observed_at=finished,
+                target=path.as_posix(),
+                profile=result.scan.profile,
+                artifact=_artifact_for(adapter_id, outcome),
+            )
             result.findings.extend(outcome.findings)
         if outcome.evidence:
             result.evidence.extend(outcome.evidence)

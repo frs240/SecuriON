@@ -1,0 +1,30 @@
+# Example two-identity access-control comparison (WEB-B).
+#
+# Copy this to a path outside version control and fill in the credentials of two
+# accounts you are authorised to use. The values are sent as headers and are never
+# written to a report, a log or the scan database.
+#
+# SecuriON does not guess, enumerate or brute-force an identifier: it sends exactly
+# these URLs with each identity and compares the answers. A different answer is an
+# observation; whether it breaks the access rule is a reviewer's decision.
+#
+# Run it inside a normal web scan:
+#   securion web scan --url https://staging.example.test/ \
+#       --scope ./authorized-scope.yaml --identities ./identities.yaml
+
+identities:
+  - name: owner
+    headers:
+      Authorization: "Bearer REPLACE_WITH_OWNER_TOKEN"
+  - name: other
+    headers:
+      Authorization: "Bearer REPLACE_WITH_OTHER_TOKEN"
+
+# The objects the accounts are each entitled to. Request one of them with the *other*
+# identity to see whether the server enforces ownership.
+urls:
+  - "https://staging.example.test/api/object/1"
+
+# Which identity owns the objects above. Given this, two identical responses become a
+# concrete finding naming the owner; without it, only a privileged path is reported.
+owner: "owner"

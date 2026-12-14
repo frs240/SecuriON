@@ -4,10 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "securion-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "Unified Web & Android Application Security Assessment CLI"
 readme = "README.md"
-license = { file = "LICENSE" }
+# PEP 639 form: an SPDX expression plus the licence file, which is what PyPI shows.
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "SecuriON contributors" }]
 keywords = ["security", "cli", "sast", "dast", "android", "owasp"]
@@ -15,7 +17,6 @@ classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
@@ -23,14 +24,27 @@ classifiers = [
 ]
 dependencies = [
     "typer>=0.12",
+    # Imported directly by securion/cli.py for exit-code handling. It arrives with
+    # typer today, but a transitive dependency must not be relied on: declaring it
+    # keeps a fresh install importable if typer ever changes its own requirements.
+    "click>=8.1",
     "rich>=13",
     "pydantic>=2.7",
     "PyYAML>=6",
     "platformdirs>=4",
+    # Imported by the APK network-config parser. It is a small, pure-Python XML
+    # hardening library and the parser handles an untrusted artifact, so this is a
+    # runtime dependency rather than an optional one: a core check must not depend on
+    # an extra.
+    "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
 interactive = ["questionary>=2"]
+# PDF export. Optional because it brings a font stack: a user who wants only HTML and
+# JSON should not carry Pillow and fonttools. Absent, `--format pdf` exits 3 with the
+# install line rather than failing at import.
+pdf = ["fpdf2>=2.7"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
@@ -40,7 +54,9 @@ dev = [
 securion = "securion.main:app"
 
 [project.urls]
-Homepage = "https://github.com/example/securion"
+Homepage = "https://github.com/frs240/SecuriON"
+Issues = "https://github.com/frs240/SecuriON/issues"
+Changelog = "https://github.com/frs240/SecuriON/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/securion"]

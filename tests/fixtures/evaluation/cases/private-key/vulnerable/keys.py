@@ -1,10 +1,8 @@
 """Case: a signing key committed in PEM form.
 
-The block below is a synthetic well-formed header followed by placeholder body
-lines. No real key material is present; the scanner matches the header.
+The block is a marker; `securion.evaluation.expand_markers` expands it to a PEM header
+with placeholder body lines before the scan. No real key material exists at any point,
+and the file does not carry a literal a secret scanner would share.
 """
 
-PRIVATE_KEY = """<pem-header-removed>
-PLACEHOLDER-NOT-A-REAL-KEY
------END RSA PRIVATE KEY-----
-"""
+PRIVATE_KEY = "@@private-key@@"

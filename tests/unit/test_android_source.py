@@ -294,3 +294,63 @@ def test_semgrep_is_actually_present_for_the_engine_tests() -> None:
         and not Path("D:/Document/Project/SecuriON/.venv/Scripts/semgrep.exe").exists()
     ):
         pytest.skip("semgrep not installed; engine coverage skipped")
+
+
+class TestGradleDependenciesInSourceScan:
+    """MOB-I: build files are part of the source assessment."""
+
+    def test_a_dynamic_version_in_a_build_file_is_reported(self, tmp_path: Path) -> None:
+        from securion.adapters.android_source import AndroidSourceAdapter, AndroidSourceRequest
+
+        project = tmp_path / "app"
+        project.mkdir()
+        (project / "build.gradle").write_text(
+            "dependencies {\n    implementation 'com.example:a:1.+'\n}\n", encoding="utf-8"
+        )
+
+        adapter = AndroidSourceAdapter()
+        if not adapter.check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        result = adapter.execute(AndroidSourceRequest(path=project))
+
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert "android.gradle-dynamic-version" in rule_ids
+
+    def test_the_dependency_inventory_is_written_as_an_artifact(self, tmp_path: Path) -> None:
+        from securion.adapters.android_source import AndroidSourceAdapter, AndroidSourceRequest
+
+        project = tmp_path / "app"
+        project.mkdir()
+        (project / "build.gradle").write_text(
+            "repositories { jcenter() }\n"
+            "dependencies {\n    implementation 'com.example:a:1.0.0'\n}\n",
+            encoding="utf-8",
+        )
+        raw = tmp_path / "raw"
+
+        adapter = AndroidSourceAdapter()
+        if not adapter.check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        result = adapter.execute(AndroidSourceRequest(path=project, raw_dir=raw))
+
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert "android.gradle-unmaintained-repository" in rule_ids
+        assert any("dependencies" in name for name in result.raw_artifacts)
+
+    def test_a_project_without_build_files_is_unaffected(self, tmp_path: Path) -> None:
+        from securion.adapters.android_source import AndroidSourceAdapter, AndroidSourceRequest
+
+        project = tmp_path / "app"
+        project.mkdir()
+        (project / "Sample.java").write_text("class Sample {}\n", encoding="utf-8")
+
+        adapter = AndroidSourceAdapter()
+        if not adapter.check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+        result = adapter.execute(AndroidSourceRequest(path=project))
+
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert not any(rule_id.startswith("android.gradle-") for rule_id in rule_ids)

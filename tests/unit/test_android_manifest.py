@@ -24,7 +24,7 @@ from securion.android.manifest import (
     analyze_manifest,
     parse_manifest_bytes,
 )
-from securion.models import Severity, ValidationStatus
+from securion.models import Severity, ToolRunStatus, ValidationStatus
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "android"
 APK = FIXTURES / "insecure-sample.apk"
@@ -439,3 +439,105 @@ class TestAdapterReportsItsArtifacts:
         result = AndroidManifestAdapter().execute({"path": APK})
         assert result.raw_artifacts == {}
         assert result.findings, "findings must not depend on raw output being kept"
+
+
+class TestNetworkSecurityConfigInApk:
+    """MOB-D: the config named by the manifest must actually be read.
+
+    The parser stored `android:networkSecurityConfig` and nothing used it, so an APK
+    whose config permits cleartext was reported as though the manifest alone decided.
+    These build a real zip APK holding a source-form manifest, which the parser accepts
+    alongside the compiled form, so no aapt2 is needed.
+    """
+
+    MANIFEST = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android"'
+        ' package="com.example.config" android:versionCode="1" android:versionName="1.0">'
+        '<uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>'
+        '<application android:networkSecurityConfig="@xml/network_security_config"'
+        ' android:usesCleartextTraffic="false" android:label="Config"/>'
+        "</manifest>"
+    )
+
+    def _apk(self, tmp_path: Path, config_xml: str | None) -> Path:
+        import zipfile
+
+        apk = tmp_path / "app.apk"
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr("AndroidManifest.xml", self.MANIFEST)
+            if config_xml is not None:
+                archive.writestr("res/xml/network_security_config.xml", config_xml)
+        return apk
+
+    def test_a_config_permitting_cleartext_is_reported(self, tmp_path: Path) -> None:
+        from securion.adapters.android_manifest import AndroidManifestAdapter, ApkRequest
+
+        apk = self._apk(
+            tmp_path,
+            "<network-security-config>"
+            '<base-config cleartextTrafficPermitted="true"/>'
+            "</network-security-config>",
+        )
+
+        result = AndroidManifestAdapter().execute(ApkRequest(path=apk))
+
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert "android.cleartext-base-config" in rule_ids
+
+    def test_a_hardened_config_adds_nothing(self, tmp_path: Path) -> None:
+        from securion.adapters.android_manifest import AndroidManifestAdapter, ApkRequest
+
+        apk = self._apk(
+            tmp_path,
+            "<network-security-config>"
+            '<base-config cleartextTrafficPermitted="false"/>'
+            "</network-security-config>",
+        )
+
+        result = AndroidManifestAdapter().execute(ApkRequest(path=apk))
+
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert "android.cleartext-base-config" not in rule_ids
+        assert "android.cleartext-domain" not in rule_ids
+
+    def test_the_finding_points_into_the_config_file(self, tmp_path: Path) -> None:
+        from securion.adapters.android_manifest import AndroidManifestAdapter, ApkRequest
+
+        apk = self._apk(
+            tmp_path,
+            "<network-security-config>"
+            '<domain-config cleartextTrafficPermitted="true">'
+            "<domain>legacy.example.test</domain>"
+            "</domain-config>"
+            "</network-security-config>",
+        )
+
+        result = AndroidManifestAdapter().execute(ApkRequest(path=apk))
+        finding = next(f for f in result.findings if f.source_rule_id == "android.cleartext-domain")
+
+        assert finding.code_location is not None
+        assert "network_security_config.xml" in finding.code_location.file_path
+
+    def test_a_broken_config_is_a_finding_not_a_crash(self, tmp_path: Path) -> None:
+        from securion.adapters.android_manifest import AndroidManifestAdapter, ApkRequest
+
+        apk = self._apk(tmp_path, "<network-security-config><broken>")
+
+        result = AndroidManifestAdapter().execute(ApkRequest(path=apk))
+
+        assert result.status is ToolRunStatus.SUCCESS
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert "android.network-config-malformed" in rule_ids
+
+    def test_a_manifest_naming_a_config_the_apk_lacks_is_reported(self, tmp_path: Path) -> None:
+        """The attribute points somewhere; if the file is not in the APK, say so rather
+        than silently analysing nothing."""
+        from securion.adapters.android_manifest import AndroidManifestAdapter, ApkRequest
+
+        apk = self._apk(tmp_path, None)
+
+        result = AndroidManifestAdapter().execute(ApkRequest(path=apk))
+
+        rule_ids = {finding.source_rule_id for finding in result.findings}
+        assert "android.network-config-missing" in rule_ids

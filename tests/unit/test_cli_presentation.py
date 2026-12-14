@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from tests.conftest import strip_ansi
 from typer.testing import CliRunner
 
 from securion.main import app
@@ -17,6 +19,19 @@ def run(args: list[str], **kwargs: object):
 
 
 class TestGlobalOptions:
+    """Presentation flags under a captured stdout.
+
+    The runner's own environment may force colour — GitHub Actions sets `FORCE_COLOR` —
+    which is not the condition these tests describe. They ask for the default behaviour,
+    so colour is explicitly disabled for them and `--no-color`/`NO_COLOR` keep their own
+    tests above.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _no_forced_colour(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
+        monkeypatch.setenv("NO_COLOR", "1")
+
     def test_no_color_suppresses_escape_sequences(self, tmp_path: Path) -> None:
         result = run(["--no-color", "doctor", "--data-dir", str(tmp_path)])
         assert result.exit_code == 0
@@ -24,12 +39,12 @@ class TestGlobalOptions:
 
     def test_help_lists_no_color(self) -> None:
         result = run(["--help"])
-        assert "--no-color" in result.stdout
+        assert "--no-color" in strip_ansi(result.stdout)
 
     def test_help_lists_quiet_and_verbose(self) -> None:
         result = run(["--help"])
-        assert "--quiet" in result.stdout
-        assert "--verbose" in result.stdout
+        assert "--quiet" in strip_ansi(result.stdout)
+        assert "--verbose" in strip_ansi(result.stdout)
 
     def test_no_banner_is_accepted(self, tmp_path: Path) -> None:
         result = run(["--no-banner", "doctor", "--data-dir", str(tmp_path)])

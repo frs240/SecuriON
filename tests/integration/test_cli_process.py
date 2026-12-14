@@ -51,7 +51,10 @@ class TestProcessExitCodes:
         """Exit 0 would read as success to a pipeline. NOT IMPLEMENTED must not."""
         completed = run_module(*args)
         assert completed.returncode == 3, (completed.stdout, completed.stderr)
-        assert "NOT IMPLEMENTED" in completed.stdout.upper()
+
+        # A narrow terminal wraps the phrase across lines, so compare on collapsed
+        # whitespace: the message is what matters, not where the wrap falls.
+        assert "NOT IMPLEMENTED" in " ".join(completed.stdout.upper().split())
 
     def test_missing_required_option_exits_two(self, tmp_path: Path) -> None:
         completed = subprocess.run(
@@ -63,6 +66,61 @@ class TestProcessExitCodes:
             check=False,
         )
         assert completed.returncode == 2
+
+    def test_every_direct_import_is_a_declared_dependency(self) -> None:
+        """A transitive dependency can vanish when its parent changes its pinning.
+
+        `securion.cli` imports `click` for exit-code handling. It worked only because
+        typer depends on click; a wheel installed with its declared dependencies alone
+        failed with `ModuleNotFoundError: No module named 'click'`.
+        """
+        import ast
+        import sys
+        import tomllib
+
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        declared = {
+            name.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
+            for name in project["dependencies"]
+        }
+        # An optional extra may be imported inside a guarded block, which is how PDF and
+        # the defensive XML parser are wired: absent them, the feature degrades with a
+        # message instead of failing at import.
+        optional = {
+            name.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
+            for group in (project.get("optional-dependencies") or {}).values()
+            for name in group
+        }
+        # Import name -> distribution name, where they differ.
+        renames = {
+            "yaml": "pyyaml",
+            "pydantic_core": "pydantic",
+            "fpdf": "fpdf2",
+            "defusedxml": "defusedxml",
+        }
+
+        offenders: set[str] = set()
+        for path in (ROOT / "src" / "securion").rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    names = [node.module]
+                else:
+                    continue
+                for name in names:
+                    top = name.split(".")[0]
+                    if top in sys.stdlib_module_names or top == "securion":
+                        continue
+                    distribution = renames.get(top, top).lower()
+                    if distribution not in declared | optional:
+                        offenders.add(f"{path.name}: {top}")
+
+        assert not offenders, (
+            "undeclared direct imports (neither a dependency nor an extra): "
+            + ", ".join(sorted(offenders))
+        )
 
     def test_stdout_stays_parseable_json(self, tmp_path: Path) -> None:
         """Logs go to stderr, so `| jq` works."""

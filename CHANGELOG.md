@@ -6,6 +6,93 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+*(Nothing yet. The entries below shipped as 0.2.0.)*
+
+## [0.2.0] - 2026-12-14
+
+Phase 6 reporting and evaluation, the V2 provenance/coverage/engine-manager work,
+and the fixes a release build exposed. The minor version moves because exit codes
+changed: a command that previously exited `0` on failure now returns its documented
+code, which can break a pipeline that was silently passing.
+
+Phase 5 (Android runtime, ADB) is deferred and is not part of this release.
+
+### Added — two-identity access-control comparison (WEB-B)
+
+`securion web scan --identities FILE` sends the operator's URLs with two authorised
+identities and reports what differs: a shared object (IDOR/BOLA) or a privileged path
+both reach (BFLA). An identifier is never guessed or enumerated, credential values and
+response bodies never reach a report, and a 500 on the second identity is recorded as a
+server error rather than a finding. Verified end to end against a local server.
+
+### Fixed — credential-shaped literals that blocked the first push
+
+GitHub push protection rejected the first push: two test files held a complete Slack
+token and a complete AWS key id. GitHub scans every commit, so a `.gitignore` entry
+would not have helped — the literal had to leave the source, including from history.
+The values are now assembled from fragments in `tests/fixtures/fake_credentials.py`,
+and `tests/unit/test_no_committed_secrets.py` runs GitHub's own shapes over every text
+file that will be pushed. The CI secret scan no longer looks only in `src/`, which is
+what let the fixtures hold the tokens in the first place.
+
+### Added — the remaining release items
+
+- **Release-binary engine installation** with checksum verification:
+  `securion setup <engine> --from-url <https URL> --checksum <digest> --yes`. HTTPS
+  only, streamed and hashed while streaming, archive-escape and link refusal, and
+  nothing left behind on any failure.
+- **PDF export** (`--format pdf`) as an optional `[pdf]` extra. Rendered from the same
+  persisted scan as the other formats, with the coverage table and an explicit
+  "incomplete" line when a check did not finish.
+- **PyPI publishing** through Trusted Publishing (OIDC, no stored token), with PEP 639
+  licence metadata. The publisher still has to be configured once by the owner; the
+  project name was unclaimed when this was written.
+- **Web checks** for WEB-A (password over HTTP, CSRF token, cache control, cookie
+  prefix, default-credential notice), WEB-D (inline handlers against the CSP, sniffable
+  JSON) and WEB-G (mixed content, directory listing, exposed config). A web scan now
+  runs 22 checks per response.
+- **Android checks** for MOB-D (the network security config the manifest names),
+  MOB-F (unverified deep links, custom schemes, `grantUriPermissions` pass-on) and
+  MOB-I (Gradle dependency inventory: dynamic versions, snapshots, cleartext and
+  shut-down repositories).
+
+### Added — V2 provenance, coverage and engine manager
+
+- **Finding provenance** (`models/provenance.py`, `core/provenance.py`): every
+  finding carries the engine, engine version, rule id and name, the engine's own
+  severity and confidence, the detection method, the target, the profile, the
+  observation time and the raw artifact. Stamped by the orchestrator on all four
+  paths, excluded from the fingerprint so an engine upgrade does not make every
+  finding look new.
+- **Coverage table** (`reporting/coverage.py`): one row per engine run in the JSON
+  and HTML reports, with a status that never calls a skipped check a pass. `partial`,
+  `timeout` and `error` are ERROR; zero checks is incomplete, not clean.
+- **Engine detection** (`securion engines list|info`): the six V2.1 engines, the V2.1
+  status vocabulary, and no claim that an absent engine is usable.
+- **`securion setup --check`**: read-only; exits 3 when a required engine is missing.
+- **`securion setup <engine>` and `--all`**: consent-gated pip installation, plans
+  shown before consent, `--dry-run` executes nothing, success verified by detecting
+  the engine again rather than trusting an exit code. Release-binary engines report
+  their official source and are not downloaded.
+- **`securion update`**: updates `securion-cli` only. No engine-update flag exists,
+  because V2.1 §3 requires separate approval for that.
+- **Setup registry** (`engines/registry.py`): advisory JSON cache, revalidated on
+  every detection, with no field that could hold a credential.
+
+### Fixed — every command exited 0
+
+`cli.main()` ran Click with `standalone_mode=False` and discarded the returned value.
+In that mode Click *returns* the exit code instead of calling `sys.exit`, so every
+invocation returned `0`. `securion api scan` printed `NOT IMPLEMENTED` and exited **0**;
+so did `mobile runtime` and a missing required option. A pipeline would have read
+success. `typer.testing.CliRunner` never sees this — it reads the exit code from the
+exception Typer raises — so only running the installed program showed it.
+
+The wrapper now uses `standalone_mode=True`, so Click's own semantics apply (usage
+error 2), and maps anything that escapes: cancelled 5, unexpected error 6.
+`tests/integration/test_cli_process.py` runs the module as a subprocess and asserts the
+real process codes.
+
 ### Fixed — a missing engine reported the wrong exit code
 
 A scan where nothing ran because an engine was absent exited `4` (`ENGINE_ERROR`),
@@ -46,6 +133,24 @@ Verified by installing the wheel into a clean venv with Semgrep and running real
 The package is runnable as a module, so the CLI works where the console-script
 directory is not on `PATH`. Four packaging tests now cover `-m`, the entry point, the
 rule packs' presence and their content.
+
+### Added — release artifacts and checks
+
+- `.github/workflows/release.yml`: on a `v*` tag, build the wheel and sdist, run
+  `twine check`, assert the tag matches the package version, assert each artifact ships
+  both rule packs and the redaction module, install the wheel into an empty environment
+  and run the CLI there, then attach the artifacts to the GitHub release. PyPI
+  publication is deliberately not attempted: it needs the owner's trusted-publisher
+  setup.
+- `.github/workflows/ci.yml`: a `packaging` job (build, content check, clean install)
+  and a `dependency-audit` job that audits a clean wheel install rather than the
+  development environment, which also carries the engines' own dependencies.
+- `scripts/license_inventory.py` and `docs/THIRD_PARTY_LICENSES.md`: the licence
+  inventory is generated from installed package metadata, not typed by hand.
+- `docs/ENGINE_SETUP_MATRIX.md`: per-engine source, prerequisite, tested version and
+  absent behaviour, with real output.
+- `docs/RELEASE_READINESS.md`: the phase-by-phase verdict with every check and its
+  result, and an explicit list of what is not implemented.
 
 ### Added — V2 audit and gap matrix
 

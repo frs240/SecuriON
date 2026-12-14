@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from securion.models import Severity, ValidationStatus
+from securion.net.check_ids import EXTRA_CHECK_IDS
 from securion.net.checks import (
     CHECK_REGISTRY,
     CheckOutcome,
@@ -264,11 +265,17 @@ class TestCheckRegistry:
         assert isinstance(result, list)
         assert all(isinstance(entry, CheckOutcome) for entry in result)
 
-    def test_every_registered_check_is_recorded_as_executed(self) -> None:
+    def test_every_check_is_recorded_as_executed(self) -> None:
         """A check that ran and found nothing is not the same as one that never ran,
-        so the report needs the executed set, not only the findings."""
-        executed = set(executed_check_ids(response(headers={}), secure=False))
-        assert executed == {check.check_id for check in CHECK_REGISTRY}
+        so the report needs the executed set, not only the findings.
+
+        The set is the registry plus the extended module's checks: those are declared in
+        one place (`net/check_ids.py`) so coverage accounting cannot drift from what
+        actually runs.
+        """
+        executed = set(executed_check_ids(response(headers={}), secure=True))
+
+        assert executed == {check.check_id for check in CHECK_REGISTRY} | set(EXTRA_CHECK_IDS)
 
     def test_passed_and_fired_partition_the_executed_checks(self) -> None:
         r = response(headers={"server": "nginx/1.18.0"})

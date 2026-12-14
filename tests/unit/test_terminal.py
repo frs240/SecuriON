@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from rich.console import Console
+from tests.conftest import strip_ansi
 
 from securion.terminal import (
     ASCII_FALLBACK,
@@ -81,7 +82,10 @@ class TestColorDetection:
         monkeypatch.delenv("FORCE_COLOR", raising=False)
         assert supports_color(stream=FakeStream("utf-8", tty=True)) is False
 
-    def test_non_tty_has_no_color(self) -> None:
+    def test_non_tty_has_no_color(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The runner may export FORCE_COLOR; this test is about the stream, not the env."""
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
+        monkeypatch.delenv("NO_COLOR", raising=False)
         assert supports_color(stream=FakeStream("utf-8", tty=False)) is False
 
     def test_force_color_env_overrides_non_tty(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -266,3 +270,22 @@ def test_data_dir_path_renders_without_escapes(tmp_path: Path) -> None:
     console = make_console(no_color=True, stream=stream)
     console.print(str(tmp_path))
     assert "\x1b" not in stream.getvalue()
+
+
+def test_a_zero_width_stream_still_renders_readable_output() -> None:
+    """A captured stdout can report width 0, and Rich then lays out at zero columns.
+
+    The symptom is not a wrapped line: `--help` loses the option names entirely,
+    because the name column gets no room. Every other console is floored for the same
+    reason; this pins the case that motivated it.
+    """
+    import io as _io
+
+    console = make_console(no_color=True, stream=_io.StringIO())
+    console.print("--url   Target URL.")
+    console.print("--scope Authorization scope file.")
+
+    rendered = console.file.getvalue()
+    assert "--url" in strip_ansi(rendered)
+    assert "--scope" in rendered
+    assert console.width >= 80

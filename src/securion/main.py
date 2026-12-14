@@ -10,17 +10,20 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.table import Table
 
-from securion import __version__
+from securion import __version__, engines
 from securion.comparison import compare_scans
 from securion.comparison import render_text as render_comparison_text
 from securion.core.config import load_config, validate_config_file
 from securion.core.exit_codes import ExitCode
 from securion.core.logging import configure_logging
 from securion.core.scope import Scope
+from securion.engines.registry import SetupRegistry
 from securion.interactive import MENU_ENTRIES, entry_for, render_menu
 from securion.main_help import ROOT_HELP
 from securion.models import ToolRunStatus
+from securion.reporting.pdf import PdfUnavailable
 from securion.services import code_scan as code_scan_service
 from securion.services import demo, doctor, reports
 from securion.services import mobile_scan as mobile_scan_service
@@ -31,6 +34,7 @@ from securion.terminal import (
     make_console,
     status_text,
     supports_unicode,
+    table_box,
 )
 
 app = typer.Typer(
@@ -48,6 +52,7 @@ web_app = typer.Typer(help="Web application assessment.", no_args_is_help=True)
 api_app = typer.Typer(help="API assessment.", no_args_is_help=True)
 code_app = typer.Typer(help="Source-code assessment.", no_args_is_help=True)
 mobile_app = typer.Typer(help="Mobile (Android) assessment.", no_args_is_help=True)
+engines_app = typer.Typer(help="External engine detection.", no_args_is_help=True)
 
 for name, sub in (
     ("config", config_app),
@@ -58,6 +63,7 @@ for name, sub in (
     ("api", api_app),
     ("code", code_app),
     ("mobile", mobile_app),
+    ("engines", engines_app),
 ):
     app.add_typer(sub, name=name)
 
@@ -310,7 +316,7 @@ def report_show(
 @report_app.command("export")
 def report_export(
     scan_id: Annotated[str, typer.Argument(help="Scan identifier.")],
-    format: Annotated[str, typer.Option("--format", help="html, json or sarif.")] = "html",
+    format: Annotated[str, typer.Option("--format", help="html, json, sarif or pdf.")] = "html",
     out: Annotated[Path | None, typer.Option("--out", help="Destination directory.")] = None,
     data_dir: DataDirOpt = None,
 ) -> None:
@@ -322,6 +328,11 @@ def report_export(
 
     try:
         written = reports.export(result, format, out)
+    except PdfUnavailable as exc:
+        # An optional extra, not a broken build: say how to enable it. The install hint
+        # contains `[pdf]`, which Rich would read as markup and drop, so it is escaped.
+        console.print(str(exc).replace("[", r"\["))
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY) from None
     except ValueError as exc:
         console.print(str(exc))
         raise typer.Exit(ExitCode.INVALID_INPUT) from None
@@ -415,6 +426,538 @@ def report_demo(data_dir: DataDirOpt = None) -> None:
     raise typer.Exit(ExitCode.OK)
 
 
+# -- engines (V2.1) ---------------------------------------------------------
+
+
+def _detections(data_dir: Path | None = None) -> list[engines.Detection]:
+    """Detect every engine, using the setup registry only as a hint.
+
+    The registry is advisory (V2.1 section 6): a recorded path is tried first and falls
+    back to PATH, because the user may have moved or removed the tool.
+    """
+    registry = SetupRegistry(data_dir or _data_dir(None))
+    hints = registry.hints()
+    return [
+        engines.detect(definition, registered_path=hints.get(definition.engine_id))
+        for definition in engines.ENGINES
+    ]
+
+
+def _remember_detections(data_dir: Path, detections: list[engines.Detection]) -> None:
+    """Cache what was found, so the next run looks in the right place first.
+
+    Only a path is recorded for a usable engine; a missing one is recorded without a
+    path so `detect` keeps searching PATH rather than trusting a stale hint.
+    """
+    from datetime import UTC, datetime
+
+    registry = SetupRegistry(data_dir)
+    stamp = datetime.now(UTC).isoformat()
+    for detection in detections:
+        definition = engines.ENGINES_BY_ID[detection.engine_id]
+        fields: dict[str, object] = {
+            "method": definition.install_method.value,
+            "source": definition.official_source,
+            "checked_at": stamp,
+            "verified": detection.status is engines.EngineStatus.AVAILABLE,
+        }
+        if detection.path:
+            fields["path"] = detection.path
+        if detection.version:
+            fields["version"] = detection.version
+        registry.record(detection.engine_id, **fields)
+
+
+def _render_detections(detections: list[engines.Detection], *, verbose: bool = False) -> None:
+    console.print("[bold]Engines[/bold]")
+    for detection in detections:
+        definition = engines.ENGINES_BY_ID[detection.engine_id]
+        kind = "scanner" if definition.is_scanner else "bridge (not a scanner)"
+        console.print(
+            f"  {detection.engine_id:12}  {definition.display_name:26}  "
+            f"{detection.status.value:20}  {kind}"
+        )
+        if detection.version:
+            console.print(f"  {'':12}  version {detection.version} at {detection.path}")
+        elif detection.detail:
+            console.print(f"  {'':12}  {detection.detail}")
+        if verbose and definition.notes:
+            console.print(f"  {'':12}  {definition.notes}")
+
+
+@engines_app.command("list")
+def engines_list(
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+    data_dir: DataDirOpt = None,
+) -> None:
+    """Detect the external engines. Read-only: nothing is installed or downloaded."""
+    detections = _detections(_data_dir(data_dir))
+    if format == "json":
+        payload = {
+            "engines": [
+                {
+                    **detection.to_dict(),
+                    "display_name": engines.ENGINES_BY_ID[detection.engine_id].display_name,
+                    "is_scanner": engines.ENGINES_BY_ID[detection.engine_id].is_scanner,
+                    "is_service": engines.ENGINES_BY_ID[detection.engine_id].is_service,
+                    "official_source": engines.ENGINES_BY_ID[detection.engine_id].official_source,
+                }
+                for detection in detections
+            ]
+        }
+        console.print_json(json.dumps(payload))
+    elif format == "table":
+        _render_detections(detections)
+        console.print()
+        console.print(
+            "[dim]SecuriON detects every engine and can install one that ships as a pip "
+            "package, after showing the plan. Engines distributed as release binaries or "
+            "services are installed by you from their official source; each is a separate "
+            "tool with its own runtime and licence.[/dim]"
+        )
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+    raise typer.Exit(ExitCode.OK)
+
+
+@engines_app.command("info")
+def engines_info(
+    engine_id: Annotated[str, typer.Argument(help="Engine id, e.g. semgrep.")],
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+) -> None:
+    """Show what one engine is, how it is installed, and its official source."""
+    definition = engines.ENGINES_BY_ID.get(engine_id.strip().lower())
+    if definition is None:
+        console.print(
+            f"Unknown engine {engine_id!r}. Known: {', '.join(sorted(engines.ENGINES_BY_ID))}."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    detection = engines.detect(definition)
+    if format == "json":
+        console.print_json(
+            json.dumps(
+                {
+                    **definition.__dict__,
+                    "install_method": definition.install_method.value,
+                    "state": detection.to_dict(),
+                }
+            )
+        )
+    elif format == "table":
+        table = Table(title=definition.display_name, box=table_box())
+        table.add_column("Field", style="bold")
+        table.add_column("Value", overflow="fold")
+        table.add_row("Engine id", definition.engine_id)
+        table.add_row(
+            "Role", "scanner" if definition.is_scanner else "device bridge (not a scanner)"
+        )
+        table.add_row("Install method", definition.install_method.value)
+        table.add_row("Official source", definition.official_source)
+        table.add_row("Status", detection.status.value)
+        table.add_row("Version", detection.version or "-")
+        table.add_row("Path", detection.path or "-")
+        if definition.minimum_version:
+            table.add_row("Minimum version", definition.minimum_version)
+        if definition.notes:
+            table.add_row("Notes", definition.notes)
+        console.print(table)
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+    raise typer.Exit(ExitCode.OK)
+
+
+@app.command("setup")
+def setup_cmd(
+    engine_id: Annotated[
+        str | None,
+        typer.Argument(help="Engine to install, e.g. semgrep. Omit to check all."),
+    ] = None,
+    check: Annotated[
+        bool,
+        typer.Option("--check", help="Report what is present and what is missing."),
+    ] = False,
+    all_engines: Annotated[
+        bool,
+        typer.Option("--all", help="Walk every missing engine (installs pip engines only)."),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", help="Give consent to install the named engine."),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Show the plan; change nothing."),
+    ] = False,
+    from_url: Annotated[
+        str | None,
+        typer.Option(
+            "--from-url",
+            help="Official HTTPS release URL, for an engine shipped as a binary.",
+        ),
+    ] = None,
+    checksum: Annotated[
+        str | None,
+        typer.Option(
+            "--checksum",
+            help="Published SHA-256/SHA-512 digest for --from-url. Required with it.",
+        ),
+    ] = None,
+    target: Annotated[
+        str | None,
+        typer.Option("--target", help="Directory inside the archive that holds the binary."),
+    ] = None,
+    data_dir: DataDirOpt = None,
+) -> None:
+    """Detect engines, and install one when it is asked for.
+
+    Detection comes first: an engine that is already usable is never reinstalled.
+    Without ``--yes`` nothing is installed — the command shows the exact argv, the
+    official source and the scope, then stops. Exit ``3`` means something is missing
+    or unimplemented, so this can gate a setup step in a pipeline.
+
+    SecuriON never downloads a release binary, never elevates privileges, and never
+    edits PATH or a shell profile. Only pip-installable engines can be installed here;
+    the rest report their official source.
+    """
+
+    resolved = _data_dir(data_dir)
+
+    if engine_id is not None:
+        _setup_one_engine(
+            engine_id,
+            resolved,
+            yes=yes,
+            dry_run=dry_run,
+            from_url=from_url,
+            checksum=checksum,
+            target=target,
+        )
+        return
+
+    if from_url is not None or checksum is not None:
+        console.print("--from-url and --checksum apply to one engine: name it.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if all_engines:
+        _setup_all(resolved, yes=yes, dry_run=dry_run)
+        return
+
+    detections = _detections(resolved)
+    _remember_detections(resolved, detections)
+    _render_detections(detections, verbose=True)
+
+    missing = [d for d in detections if d.status is engines.EngineStatus.MISSING]
+    needs_config = [d for d in detections if d.status is engines.EngineStatus.NEEDS_CONFIGURATION]
+    console.print()
+    if missing or needs_config:
+        console.print(
+            f"Missing: {', '.join(d.engine_id for d in missing) or 'none'}. "
+            f"Needs an endpoint: {', '.join(d.engine_id for d in needs_config) or 'none'}."
+        )
+        console.print(
+            "Install one with `securion setup <engine>` (pip engines only), or from its "
+            "official source: `securion engines info <engine>`.",
+            style="dim",
+        )
+    else:
+        console.print("Every engine is present.")
+    if check:
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY if missing else ExitCode.OK)
+    raise typer.Exit(ExitCode.OK)
+
+
+def _setup_one_engine(
+    engine_id: str,
+    data_dir: Path,
+    *,
+    yes: bool,
+    dry_run: bool,
+    from_url: str | None = None,
+    checksum: str | None = None,
+    target: str | None = None,
+) -> None:
+    """Install one engine, or explain why it cannot be installed here."""
+    from securion.engines import install as install_service
+
+    definition = engines.ENGINES_BY_ID.get(engine_id.strip().lower())
+    if definition is None:
+        console.print(
+            f"Unknown engine {engine_id!r}. Known: {', '.join(sorted(engines.ENGINES_BY_ID))}."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    binary_flags = (from_url, checksum)
+    if any(binary_flags):
+        _setup_binary_engine(
+            definition,
+            data_dir,
+            yes=yes,
+            dry_run=dry_run,
+            from_url=from_url,
+            checksum=checksum,
+            target=target,
+        )
+        return
+
+    if definition.install_method is not engines.InstallMethod.PIP:
+        console.print(
+            f"{definition.display_name} ships as a release binary or a service, so pip "
+            f"cannot install it. Supply the official artifact:\n"
+            f"  securion setup {definition.engine_id} --from-url <official https URL> "
+            f"--checksum <published digest>"
+        )
+        console.print(f"Official source: {definition.official_source}", style="dim")
+        raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
+
+    detection = engines.detect(
+        definition, registered_path=SetupRegistry(data_dir).path_for(definition.engine_id)
+    )
+
+    outcome = install_service.install(
+        definition,
+        detection=detection,
+        confirmed=yes,
+        dry_run=dry_run,
+        verify=lambda: engines.detect(definition),
+    )
+
+    if outcome.reused:
+        console.print(f"{definition.display_name} is already available: {outcome.detail}")
+        raise typer.Exit(ExitCode.OK)
+
+    if outcome.plan is not None and (outcome.cancelled or outcome.dry_run):
+        console.print(outcome.plan.describe())
+        if outcome.cancelled:
+            console.print(
+                "\nNothing was installed. Re-run with --yes to proceed, or --dry-run to "
+                "see the plan only.",
+                style="dim",
+            )
+        else:
+            console.print("\nDry run: nothing was installed.", style="dim")
+        raise typer.Exit(ExitCode.OK if outcome.dry_run else ExitCode.MISSING_DEPENDENCY)
+
+    if outcome.succeeded:
+        _remember_detections(data_dir, [engines.detect(definition)])
+        console.print(f"{definition.display_name}: {outcome.detail}")
+        raise typer.Exit(ExitCode.OK)
+
+    console.print(f"{definition.display_name}: {outcome.detail}")
+    raise typer.Exit(
+        ExitCode.MISSING_DEPENDENCY
+        if outcome.status is engines.EngineStatus.MISSING
+        else ExitCode.ENGINE_ERROR
+    )
+
+
+def _setup_all(data_dir: Path, *, yes: bool, dry_run: bool) -> None:
+    """Walk every engine, installing only what this release can install safely.
+
+    Engines without a pip route are reported with their official source rather than
+    skipped silently: "nothing happened" and "you must do this yourself" are different
+    facts, and only one of them is true for each engine.
+    """
+    from securion.engines import install as install_service
+
+    detections = _detections(data_dir)
+    installable: list[engines.EngineDefinition] = []
+    manual: list[engines.EngineDefinition] = []
+
+    for detection in detections:
+        definition = engines.ENGINES_BY_ID[detection.engine_id]
+        if detection.status is engines.EngineStatus.AVAILABLE:
+            console.print(f"  {definition.engine_id:12} already available (reused)")
+            continue
+        if definition.install_method is engines.InstallMethod.PIP:
+            installable.append(definition)
+        else:
+            manual.append(definition)
+
+    for definition in manual:
+        console.print(
+            f"  {definition.engine_id:12} not installable here; official source: "
+            f"{definition.official_source}"
+        )
+
+    if not installable:
+        console.print("\nNothing to install through pip; nothing was installed.")
+        raise typer.Exit(ExitCode.OK if not manual else ExitCode.MISSING_DEPENDENCY)
+
+    plans = [
+        install_service.build_pip_plan(definition, python_executable=sys.executable)
+        for definition in installable
+    ]
+
+    if not yes or dry_run:
+        console.print("\nWould install through pip:")
+        for plan in plans:
+            console.print(f"  {plan.engine_id:12} {' '.join(plan.argv)}")
+        console.print(
+            "\nNothing was installed. Re-run with --yes to proceed.",
+            style="dim",
+        )
+        raise typer.Exit(ExitCode.OK if dry_run else ExitCode.MISSING_DEPENDENCY)
+
+    failed = False
+    for definition in installable:
+        outcome = install_service.install(
+            definition,
+            detection=engines.detect(definition),
+            confirmed=True,
+            verify=lambda definition=definition: engines.detect(definition),
+        )
+        console.print(f"  {definition.engine_id:12} {outcome.detail}")
+        if outcome.succeeded:
+            _remember_detections(data_dir, [engines.detect(definition)])
+        else:
+            failed = True
+
+    raise typer.Exit(ExitCode.ENGINE_ERROR if failed else ExitCode.OK)
+
+
+@app.command("update")
+def update_cmd(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the command; change nothing.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Give consent to update SecuriON.")] = False,
+    format: Annotated[str, typer.Option("--format", help="table (default) or json.")] = "table",
+) -> None:
+    """Update SecuriON itself.
+
+    Engines are not updated by this command. V2.1 section 3 requires a separately
+    approved option for that, and there is none yet — so there is no flag that looks
+    like it does and quietly does not.
+    """
+    argv = [sys.executable, "-m", "pip", "install", "--upgrade", "securion-cli"]
+    payload = {
+        "package": "securion-cli",
+        "scope": "securion-only",
+        "action": "noop" if (dry_run or not yes) else "executed",
+        "command": argv,
+        "engines_updated": [],
+    }
+
+    if format == "json":
+        console.print_json(json.dumps(payload))
+    elif format == "table":
+        console.print("Update SecuriON only: " + " ".join(argv))
+        console.print("[dim]Engine updates need separate approval and are not implemented.[/dim]")
+    else:
+        console.print(f"unknown format {format!r}; choose table or json.")
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if dry_run or not yes:
+        if format != "json":
+            console.print("Nothing was updated. Re-run with --yes to proceed.", style="dim")
+        raise typer.Exit(ExitCode.OK)
+    raise typer.Exit(ExitCode.MISSING_DEPENDENCY)
+
+
+def _setup_binary_engine(
+    definition: engines.EngineDefinition,
+    data_dir: Path,
+    *,
+    yes: bool,
+    dry_run: bool,
+    from_url: str | None,
+    checksum: str | None,
+    target: str | None,
+) -> None:
+    """Install a release-binary engine from an official URL the user supplied.
+
+    Neither the URL nor the digest has a default: V2.1 §5 forbids guessing a release
+    asset, and an unverified binary is not installed. Both must be present, the URL must
+    be HTTPS, and the digest must be well formed, or nothing happens.
+    """
+    from securion.engines import binary as binary_service
+    from securion.engines.download import Checksum, DownloadError, require_https
+
+    if definition.install_method is engines.InstallMethod.PIP:
+        console.print(
+            f"{definition.display_name} installs through pip. Drop --from-url and use "
+            f"`securion setup {definition.engine_id}`."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if from_url is None:
+        console.print(
+            f"--checksum was given without --from-url. Supply the official release URL "
+            f"as well: {definition.official_source}"
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    if checksum is None:
+        console.print(
+            "A published checksum is required with --from-url. Passing one from the "
+            "official release page is what makes the download verifiable; without it "
+            "nothing is installed."
+        )
+        raise typer.Exit(ExitCode.INVALID_INPUT)
+
+    try:
+        require_https(from_url)
+        digest = Checksum(
+            "sha512" if len(checksum.strip()) == 128 else "sha256",
+            checksum,
+            "supplied on the command line",
+        )
+    except (DownloadError, ValueError) as exc:
+        console.print(f"{exc}")
+        raise typer.Exit(ExitCode.INVALID_INPUT) from None
+
+    detection = engines.detect(
+        definition, registered_path=SetupRegistry(data_dir).path_for(definition.engine_id)
+    )
+    install_root = data_dir / "engines"
+
+    outcome = binary_service.install_binary(
+        definition,
+        binary_service.BinaryRequest(
+            engine_id=definition.engine_id,
+            asset_url=from_url,
+            checksum=digest,
+            binary_subdir=target,
+        ),
+        install_root=install_root,
+        detection=detection,
+        confirmed=yes,
+        dry_run=dry_run,
+        verify=lambda: engines.detect(definition),
+    )
+
+    if outcome.reused:
+        console.print(f"{definition.display_name} is already available: {outcome.detail}")
+        raise typer.Exit(ExitCode.OK)
+    if outcome.dry_run:
+        console.print(outcome.detail)
+        console.print("Dry run: nothing was downloaded.", style="dim")
+        raise typer.Exit(ExitCode.OK)
+    if outcome.succeeded:
+        registry = SetupRegistry(data_dir)
+        registry.record(
+            definition.engine_id,
+            path=str(outcome.installed_path),
+            method=definition.install_method.value,
+            source=from_url,
+            verified=True,
+            scope="user-local",
+        )
+        console.print(f"{definition.display_name}: {outcome.detail}")
+        console.print(
+            f"Add {outcome.installed_path.parent} to PATH, or run `securion engines list` "
+            f"to confirm detection.",
+            style="dim",
+        )
+        raise typer.Exit(ExitCode.OK)
+
+    console.print(f"{definition.display_name}: {outcome.detail}")
+    raise typer.Exit(ExitCode.ENGINE_ERROR)
+
+
 # -- assessment commands (not implemented in Phase 1) -----------------------
 
 
@@ -478,6 +1021,16 @@ def web_scan(
             help="ZAP API key, if the daemon requires one.",
         ),
     ] = None,
+    identities: Annotated[
+        Path | None,
+        typer.Option(
+            "--identities",
+            help=(
+                "YAML file with two authorised identities and the URLs to compare them "
+                "against (WEB-B). Values are used, never recorded."
+            ),
+        ),
+    ] = None,
     data_dir: DataDirOpt = None,
     format: FormatOpt = "table",
 ) -> None:
@@ -504,6 +1057,7 @@ def web_scan(
         tls=tls,
         zap_url=zap_url,
         zap_api_key=zap_api_key,
+        identities_path=identities,
     )
 
     try:

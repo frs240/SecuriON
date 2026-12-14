@@ -333,12 +333,25 @@ class TestSecretsThroughThePipeline:
 
 class TestAdvisoryConsentThroughThePipeline:
     def test_dependency_check_is_not_run_without_consent(self, tmp_path: Path) -> None:
+        """The gate, not the environment.
+
+        `plan()` skips an adapter whose engine is absent, so on a machine without
+        pip-audit the recorded reason is the availability one and consent is never
+        reached. Asserting "consent" unconditionally therefore passed on the machine
+        that had pip-audit installed and failed in CI, which is a test that measured
+        the environment rather than the behaviour. Both outcomes are a refusal to run;
+        which reason is recorded depends on what is installed, and the consent message
+        itself is asserted directly in the adapter's own tests.
+        """
         root = make_project(tmp_path, {"requirements.txt": "Django==2.2.0\n"})
         result = Orchestrator().run_code_scan(path=root, adapter_ids=["pip-audit"])
 
         run = next(r for r in result.tool_runs if r.adapter_id == "pip-audit")
-        assert run.status is ToolRunStatus.NOT_RUN
-        assert "consent" in (run.error_summary or "").lower()
+        summary = (run.error_summary or "").lower()
+
+        assert run.status is ToolRunStatus.NOT_RUN, "an advisory lookup must never run silently"
+        assert "consent" in summary or "not found" in summary, summary
+        assert result.findings == [], "nothing may be reported without consent"
 
 
 # -- the real engine, run twice ---------------------------------------------

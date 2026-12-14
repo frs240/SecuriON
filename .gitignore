@@ -1,44 +1,119 @@
-# Byte-compiled / cache
+# SecuriON — what is ignored and why
+#
+# The point of this file is to keep local state, secrets and build output out of the
+# repository. It is NOT a way to make a push pass: GitHub push protection scans every
+# commit, so ignoring a file today does nothing about a credential already in history.
+# The fix for that was to remove the literal from the source entirely — see
+# `tests/fixtures/fake_credentials.py` and `tests/unit/test_no_committed_secrets.py`.
+#
+# `docs/` and `securion-blueprint/` are kept out of version control by request: they
+# are working material for the people who build the tool, not part of what a user
+# installs. They stay on disk. See the note at the bottom for what that costs.
+
+# -- byte-compiled / caches -------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
-
-# Distribution / packaging
-build/
-dist/
-*.egg-info/
-.eggs/
-
-# Virtual environments
-.venv/
-venv/
-env/
-
-# Test and tooling caches
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
 htmlcov/
+coverage.xml
 
-# Local SecuriON runtime data — never commit scan results or evidence.
-# Anchored: an unanchored `evidence/` also matched src/securion/evidence/, which
-# silently kept the redaction module out of git and out of every wheel.
+# -- distribution / packaging -----------------------------------------------
+build/
+dist/
+*.egg-info/
+.eggs/
+*.whl
+*.tar.gz
+
+# -- virtual environments ----------------------------------------------------
+.venv/
+venv/
+env/
+
+# -- local SecuriON runtime data --------------------------------------------
+# Anchored with a leading slash so these match only at the repository root. An
+# unanchored `evidence/` once matched `src/securion/evidence/`, which kept the
+# redaction module out of git and broke every clone.
 /securion.db
 /securion.db-*
 /reports/
 /evidence/
 /data/
-*.log
+/engines.json
 
-# Secrets
+# Working material, not shipped with the tool. See the note at the bottom.
+/docs/
+/securion-blueprint/
+
+# Local scope and config files. The committed examples are `*.example.yaml` and stay.
+# A real authorization scope is specific to an engagement and does not belong here.
+/authorized-scope.yaml
+/securion.yaml
+scope.yaml
+*.local.yaml
+# Real credentials for the two-identity comparison. The committed template is
+# `config/identities.example.yaml`.
+/identities.yaml
+
+
+# A rule pack an operator wrote for their own engagement.
+/rules/
+
+# -- logs and temporary files ------------------------------------------------
+*.log
+*.tmp
+*.part
+# The push-protection error log. It contains a secret-unblock URL specific to this
+# repository, so it must not be committed.
+git_output_error
+
+# -- secrets and credentials -------------------------------------------------
 .env
 .env.*
+!.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+credentials.json
+secrets.yaml
+secrets.json
 
-# Editors / OS
+# -- editors and OS ----------------------------------------------------------
 .idea/
 .vscode/
+*.swp
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# What is tracked, and what is not
+#
+#   tests/                Tracked, deliberately. `pyproject.toml` sets
+#                         `testpaths = ["tests"]`, CI runs it, and the fixtures are
+#                         real inputs. Without it the repository cannot prove any claim
+#                         it makes — which is the whole point of the audit documents.
+#
+#   docs/                 Not tracked. Working notes, release procedure and the audits.
+#                         Useful to the people building the tool, not needed to install
+#                         or use it. Kept on disk; run `git add -f docs/<file>` to
+#                         publish one deliberately.
+#
+#   securion-blueprint/   Not tracked, same reason: the specification the tool was built
+#                         against, not part of the tool.
+#
+# The cost of hiding `docs/`: the README cannot link the installation procedure, the
+# licence inventory or the statement of what is and is not implemented. The README says
+# where they live instead of linking them, so a reader is not sent to a missing file.
+#
+# What is *not* tracked either, for a different reason: anything generated or local —
+# build output, caches, the database, scan reports, a real scope file, credentials.

@@ -103,3 +103,32 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
             --notes-file CHANGELOG.md
+
+  pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    # Trusted Publishing: no API token is stored anywhere. PyPI verifies the OIDC
+    # identity of this workflow run. Configure the publisher once at
+    # https://pypi.org/manage/account/publishing/ with:
+    #   owner: <GitHub owner>   repository: <this repo>
+    #   workflow: release.yml   environment: pypi
+    # Until that is done the job fails at the upload step, which is why it is a
+    # separate job: the GitHub release above still succeeds without it.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/securion-cli
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # A re-run of a published tag fails rather than erroring on "file already
+          # exists", so re-running the workflow is safe.
+          skip-existing: true

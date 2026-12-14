@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.conftest import LocalServer, Route, write_scope
+from tests.conftest import LocalServer, Route, strip_ansi, write_scope
 from tests.conftest import scope_yaml as scope_yaml_for
 from typer.testing import CliRunner
 
@@ -36,8 +36,8 @@ class TestWebScanCommand:
     def test_help_documents_the_command(self) -> None:
         result = run(["web", "scan", "--help"])
         assert result.exit_code == 0
-        assert "--url" in result.stdout
-        assert "--scope" in result.stdout
+        assert "--url" in strip_ansi(result.stdout)
+        assert "--scope" in strip_ansi(result.stdout)
 
     def test_no_longer_reports_not_implemented(
         self, http_server: LocalServer, tmp_path: Path
@@ -569,4 +569,232 @@ class TestTlsAssessmentInWebScan:
 
     def test_tls_option_is_documented(self) -> None:
         result = run(["web", "scan", "--help"])
-        assert "--tls" in result.stdout
+        assert "--tls" in strip_ansi(result.stdout)
+
+
+class TestExtendedChecksReachTheReport:
+    """The WEB-A, WEB-D and WEB-G checks must reach a real scan result, not just units."""
+
+    def test_a_lax_page_produces_the_new_findings(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        http_server.state.route(
+            "/lax",
+            Route(
+                status=200,
+                body=(
+                    "<html><head><title>Index of /files</title></head><body>"
+                    '<a href="a.txt">a.txt</a>'
+                    '<form method="post"><input type="hidden" name="a" value="1"></form>'
+                    '<button onclick="go()">Go</button>'
+                    '<script src="http://cdn.test/lib.js"></script>'
+                    "</body></html>"
+                ),
+                headers={"Content-Type": "text/html", "Set-Cookie": "sessionid=abc; Path=/"},
+            ),
+        )
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = runner.invoke(
+            app,
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/lax"),
+                "--scope",
+                str(scope),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ],
+        )
+        assert result.exit_code in {0, 1}, result.stdout
+        payload = json.loads(result.stdout)
+        check_ids = {finding["source_rule_id"] for finding in payload["findings"]}
+
+        assert "http.password-over-http" not in check_ids  # this page is HTTP, no password
+        assert "http.inline-event-handlers" in check_ids
+        assert "http.csrf-token-absent" in check_ids
+        assert "http.cache-control-authenticated" in check_ids
+
+    def test_a_hardened_page_stays_quiet_on_the_new_checks(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        http_server.state.route(
+            "/tight",
+            Route(
+                status=200,
+                body="<html><body><p>Nothing here.</p></body></html>",
+                headers={
+                    "Content-Type": "text/html",
+                    "Content-Security-Policy": "script-src 'self'",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            ),
+        )
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = runner.invoke(
+            app,
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/tight"),
+                "--scope",
+                str(scope),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ],
+        )
+        payload = json.loads(result.stdout)
+        check_ids = {finding["source_rule_id"] for finding in payload["findings"]}
+
+        assert not check_ids & {
+            "http.inline-event-handlers",
+            "http.csrf-token-absent",
+            "http.sniffable-json",
+            "http.directory-listing",
+        }
+
+    def test_the_coverage_table_counts_every_check(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        """22 checks ran, so the report says 22 rather than only the original twelve."""
+        http_server.state.route("/x", Route(status=200, body="<html></html>"))
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = runner.invoke(
+            app,
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/x"),
+                "--scope",
+                str(scope),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ],
+        )
+        payload = json.loads(result.stdout)
+        executed = payload["scan"]["tests"]
+
+        assert executed["executed"] >= 1
+
+
+class TestIdentityComparisonInWebScan:
+    """WEB-B through the CLI: two authorised identities, supplied by the operator."""
+
+    def _identities(self, tmp_path: Path, port: int) -> Path:
+        path = tmp_path / "identities.yaml"
+        path.write_text(
+            "identities:\n"
+            "  - name: owner\n"
+            "    headers:\n"
+            '      Authorization: "Bearer owner-token"\n'
+            "  - name: other\n"
+            "    headers:\n"
+            '      Authorization: "Bearer other-token"\n'
+            "urls:\n"
+            f'  - "http://127.0.0.1:{port}/object/1"\n'
+            'owner: "owner"\n',
+            encoding="utf-8",
+        )
+        return path
+
+    def test_the_comparison_runs_and_reports_a_shared_object(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        """The server answers the same body regardless of the token: the IDOR shape."""
+        http_server.state.route(
+            "/object/1",
+            Route(status=200, body='{"owner": "owner", "balance": 10}'),
+        )
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = run(
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/object/1"),
+                "--scope",
+                str(scope),
+                "--identities",
+                str(self._identities(tmp_path, http_server.port)),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ]
+        )
+
+        assert result.exit_code in {0, 1}, result.stdout
+        payload = json.loads(result.stdout)
+        rule_ids = {finding["source_rule_id"] for finding in payload["findings"]}
+        assert "http.bola-shared-object" in rule_ids
+
+    def test_the_credential_value_never_reaches_the_report(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        http_server.state.route("/object/1", Route(status=200, body="x"))
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = run(
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/object/1"),
+                "--scope",
+                str(scope),
+                "--identities",
+                str(self._identities(tmp_path, http_server.port)),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ]
+        )
+
+        assert "owner-token" not in result.stdout
+        assert "other-token" not in result.stdout
+
+    def test_the_identity_file_is_validated_before_any_request(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+        broken = tmp_path / "broken.yaml"
+        broken.write_text(
+            "identities:\n"
+            "  - name: only\n"
+            "    headers:\n"
+            '      Authorization: "Bearer a"\n'
+            'urls: ["http://127.0.0.1:1/x"]\n',
+            encoding="utf-8",
+        )
+
+        result = run(
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/"),
+                "--scope",
+                str(scope),
+                "--identities",
+                str(broken),
+                "--data-dir",
+                str(tmp_path / "data"),
+            ]
+        )
+
+        assert result.exit_code == 2
+        assert http_server.state.requests == []

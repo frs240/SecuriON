@@ -8,13 +8,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from securion.adapters.base import AdapterResult
 from securion.adapters.registry import build_default_registry
 from securion.android.apk import ApkArchiveError, open_apk, read_manifest
 from securion.android.manifest import parse_manifest_bytes
 from securion.core.orchestrator import OrchestrationResult, Orchestrator
+from securion.core.provenance import stamp as stamp_findings
 from securion.models import Scan, ScanStatus, TargetType, ToolRun, ToolRunStatus
 from securion.services import reports
 from securion.services.code_scan import relocate_raw_artifacts
@@ -162,6 +163,16 @@ def _run_scan(options: MobileScanOptions, raw_root: Path | None = None) -> Orche
     scan.tool_versions["securion-android-manifest"] = adapter.descriptor.version
     for finding in outcome.findings:
         finding.scan_id = scan.scan_id
+    stamp_findings(
+        outcome.findings,
+        engine=adapter.descriptor.display_name,
+        engine_version=adapter.descriptor.version,
+        capabilities=adapter.descriptor.capabilities,
+        active=adapter.descriptor.active,
+        observed_at=finished,
+        target=options.apk.name,
+        profile=scan.profile,
+    )
 
     findings = list(outcome.findings)
     evidence = list(outcome.evidence)
@@ -185,6 +196,18 @@ def _run_scan(options: MobileScanOptions, raw_root: Path | None = None) -> Orche
         mobsf_outcome = mobsf_run.result
         for finding in mobsf_outcome.findings:
             finding.scan_id = scan.scan_id
+        mobsf_adapter = _describe_or_none("mobsf")
+        if mobsf_adapter is not None:
+            stamp_findings(
+                mobsf_outcome.findings,
+                engine=mobsf_adapter.display_name,
+                engine_version=mobsf_run.tool_version,
+                capabilities=mobsf_adapter.capabilities,
+                active=mobsf_adapter.active,
+                observed_at=datetime.now(UTC),
+                target=options.apk.name,
+                profile=scan.profile,
+            )
         findings.extend(mobsf_outcome.findings)
         evidence.extend(mobsf_outcome.evidence)
         artifacts.update(mobsf_outcome.raw_artifacts)
@@ -246,6 +269,19 @@ def _run_scan(options: MobileScanOptions, raw_root: Path | None = None) -> Orche
     )
     scan.summary = scan.summarize(result.findings, result.tool_runs).model_dump()
     return result
+
+
+def _describe_or_none(adapter_id: str) -> Any:
+    """An adapter descriptor, or ``None`` when the adapter cannot be loaded.
+
+    Used to stamp provenance on findings that were produced by an adapter instance the
+    caller no longer holds. A descriptor is static data, so reading it is cheap and
+    cannot fail in a new way.
+    """
+    try:
+        return build_default_registry().get(adapter_id).describe()
+    except Exception:
+        return None
 
 
 class MobsfRun(NamedTuple):
@@ -341,6 +377,16 @@ def execute_source(
     )
     for finding in outcome.findings:
         finding.scan_id = scan.scan_id
+    stamp_findings(
+        outcome.findings,
+        engine=adapter.descriptor.display_name,
+        engine_version=availability.version,
+        capabilities=adapter.descriptor.capabilities,
+        active=adapter.descriptor.active,
+        observed_at=finished,
+        target=options.path.as_posix(),
+        profile=scan.profile,
+    )
 
     result = OrchestrationResult(
         scan=scan,
