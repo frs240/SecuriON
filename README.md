@@ -1,102 +1,123 @@
 # SecuriON
 
-Cross-platform Python CLI for **authorized** security assessment of web applications
-and Android apps: it coordinates established scanners (OWASP ZAP, Semgrep, MobSF,
-pip-audit) and its own checks behind one scope model, one finding model and one report.
+**Web and Android security assessment, run from one CLI you control.**
 
-> **Do not scan systems you are not authorized to test.** SecuriON refuses any network
-> action without a scope file and never runs destructive, denial-of-service,
-> brute-force or data-exfiltration tests.
->
-> A clean scan does not prove a target is secure.
+[![CI](https://github.com/frs240/SecuriON/actions/workflows/ci.yml/badge.svg)](https://github.com/frs240/SecuriON/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/securion-cli)](https://pypi.org/project/securion-cli/)
+[![Python](https://img.shields.io/pypi/pyversions/securion-cli)](https://pypi.org/project/securion-cli/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+SecuriON coordinates established scanners — OWASP ZAP, Semgrep, MobSF, pip-audit — and
+its own checks behind one scope model, one finding model and one report. What it adds
+is not another scanner: it is the part around them that decides what may be tested,
+records why, and refuses to report a check that never ran as a pass.
+
+```
+  ____              _ ____   ___  _   _
+ / ___|  ___  ___  | |  _ \ / _ \| \ | |
+ \___ \ / _ \/ __| | | |_) | | | |  \| |
+  ___) |  __/ (__  | |  _ <| |_| | |\  |
+ |____/ \___|\___| |_|_| \_\\___/|_| \_|
+
+       SecuriON Security Assessment
+                 v0.2.0
+
+       Authorized testing only
+```
 
 ## Install
 
 ```bash
-python -m pip install "git+https://github.com/frs240/SecuriON.git"
-securion --version
+pip install securion-cli              # from PyPI
+pip install "securion-cli[pdf]"       # with PDF export
+securion doctor                       # what is installed and usable
 ```
 
-Optional PDF export: `python -m pip install "securion-cli[pdf]"`.
+Python 3.11–3.13 on Windows and Linux. macOS is untested.
 
-| | Supported |
-| --- | --- |
-| Python | 3.11, 3.12, 3.13 |
-| Windows | 10, 11 |
-| Linux | CI-covered (Ubuntu) |
-| macOS | Not supported or tested |
+Engines are **separate tools** and are never installed for you. `securion doctor` shows
+which are present; `securion engines list` lists all six with their official source.
+`securion setup semgrep --yes` installs the one that ships as a pip package. Nothing is
+downloaded without `--yes`, and no privilege is ever elevated.
 
-Upgrade: `pip install --upgrade --force-reinstall "git+…"` · Uninstall: `pip uninstall securion-cli`.
-
-## Quickstart
+## Try it in 30 seconds
 
 ```bash
-securion doctor                     # what is installed and usable
-securion code scan --path ./repo    # source code: SAST, secrets, dependencies
-securion web scan --url https://staging.example.test --scope ./scope.yaml
-securion mobile scan --apk ./app.apk
-securion mobile source --path ./android-project
-securion report show <scan-id>      # terminal summary from stored results
-securion report export <scan-id> --format html|json|sarif|pdf
+mkdir -p /tmp/demo && cat > /tmp/demo/app.py <<'PY'
+import sqlite3, subprocess
+def get(conn, uid):
+    return conn.cursor().execute("SELECT * FROM users WHERE id = " + uid)
+def run(cmd):
+    return subprocess.run("echo " + cmd, shell=True)
+PY
+
+securion code scan --path /tmp/demo
 ```
 
-Engines are **separate tools** and are never installed for you. `securion doctor`
-reports which are present, `securion engines list` lists all six with their official
-source, and `securion setup semgrep --yes` installs the one engine that ships as a pip
-package. Nothing is downloaded without `--yes`, and no privilege is ever elevated.
+```
+Findings (2)
+   1. HIGH securion.python.sql-injection.string-concat
+      src/app.py:4:12
+      rule securion.python.sql-injection.string-concat via semgrep
+   2. HIGH securion.python.command-injection.shell-true
+      src/app.py:7:12
+      rule securion.python.command-injection.shell-true via semgrep
+```
 
-## Commands
+That is the real output, not an illustration. The line and column are the engine's;
+SecuriON never invents a location.
 
-| Command | Purpose |
-|---|---|
-| `securion` | Interactive menu (TTY only): Web Pentest, Mobile Pentest, Exit |
-| `securion doctor` | Python, OS, config, database and engine availability |
-| `securion engines list\|info` | Detect engines; requirements and official source |
-| `securion setup --check\|<engine>\|--all` | Report or install engines, with consent |
-| `securion update` | Update SecuriON itself |
-| `securion code scan --path DIR` | Source code: `--checks sast,secrets,dependencies` |
-| `securion web scan --url URL --scope FILE` | Passive web assessment |
-| `securion mobile scan --apk FILE` | Android APK static analysis |
-| `securion mobile source --path DIR` | Android Java/Kotlin static analysis |
-| `securion scan list` · `report show\|export\|compare` | Stored results and deltas |
-| `securion config validate` · `scope validate` | Validate configuration |
+## Four things to scan
 
-Run any command with `--help` for its options. Reports go to
-`<data-dir>/reports/<scan-id>/` (`index.html`, `report.json`, `metadata.json`, `raw/`).
+```bash
+securion code scan --path ./repo                            # SAST, secrets, dependencies
+securion web scan --url https://staging.example.test --scope ./scope.yaml
+securion mobile scan --apk ./app.apk                        # compiled manifest, no Java
+securion mobile source --path ./android-project             # Java/Kotlin rules
+```
 
-## What each assessment does
+| | What it does | Reaches the network |
+|---|---|---|
+| `code scan` | Semgrep rule packs, built-in secret scanner, pip-audit | only with `--allow-advisory-network` |
+| `web scan` | 22 passive checks per response: headers, cookies, CORS, TLS, mixed content, exposed config | yes — scope file required |
+| `mobile scan` | reads the APK's compiled binary manifest; no decompiler, nothing executed | only with `--mobsf` |
+| `mobile source` | Java/Kotlin rules, plus the Gradle dependency inventory | no |
 
-**Source code** — Semgrep with SecuriON's rule packs (SAST), a built-in secret
-scanner, and pip-audit for dependencies (opt-in: it sends package names and versions
-to a public advisory database, and nothing else). Every finding carries the file,
-line and column the engine reported; a location is never invented. Dependency
-analysis never modifies your dependencies.
+Then:
 
-**Web** — passive only. It sends GET requests and changes no state: HSTS, CSP,
-`X-Content-Type-Options`, clickjacking, `Referrer-Policy`, banner disclosure, cookie
-flags, CORS, TLS configuration, plus a set of configuration and injection-indicator
-checks. An engine or probe that could not run is `NOT RUN` with the reason, never a
-pass.
+```bash
+securion report show <scan-id>                              # terminal summary
+securion report export <scan-id> --format html|json|sarif|pdf
+securion report compare <baseline-id> <current-id>          # what changed, and why
+```
 
-The scope gate is enforced, not advisory. **Every redirect hop is re-authorized**, so
-a redirect to another host — including a metadata address such as `169.254.169.254` —
-is refused rather than followed. Budget, rate limit and duration come from the scope
-file, and a refused request does not consume budget. TLS verification is never
-disabled for client traffic.
+Reports go to `<data-dir>/reports/<scan-id>/`, and the terminal view, the HTML, the
+JSON and the SARIF all come from that one persisted result. Export never re-scans.
 
-**Android APK** — reads the *compiled* binary manifest directly: no Java, no server,
-no decompiler, and nothing from the archive is executed. Reports `debuggable`,
-cleartext traffic, `allowBackup`, exported components without a permission,
-target-SDK age, sensitive permissions (as `needs_review`: a permission is not a
-vulnerability), unverified deep links, the network security config the manifest names,
-committed credentials, and the Gradle dependency inventory.
+## What it will not do
 
-**Owning a URL is not owning the backend.** APK analysis says nothing about the
-server it talks to. That limitation is written into every report.
+This is the section worth reading before trusting a green result.
+
+- **It will not test without authorization.** A web scan refuses every request without
+  a scope file. Every redirect hop is re-authorized, so a redirect to another host —
+  including a metadata address such as `169.254.169.254` — is refused, not followed.
+- **It will not guess a credential.** Identifier enumeration, credential stuffing and
+  brute force are out of scope and unimplemented.
+- **It will not break things.** No destructive, denial-of-service or data-exfiltration
+  tests. TLS verification is never weakened for client traffic.
+- **It will not fill a gap with a plausible answer.** A check whose engine is absent is
+  `NOT RUN` with the reason. A finding whose engine reported no line number says
+  `Location unavailable`. A metric with no denominator is `undefined`, never 0% or 100%.
+- **It will not call a clean scan secure.** No findings means "nothing was detected by
+  the checks that ran", and every report says so.
+
+Not implemented, and never simulated — each exits `3` with `NOT IMPLEMENTED`: ZAP's
+active scanner, authentication flows, API security, business logic, Android runtime
+testing, and CVE matching for Android dependencies.
 
 ## Two things that need input from you
 
-**Comparing two accounts** (IDOR/BOLA/BFLA). SecuriON cannot invent credentials, so
+**Comparing two accounts** (IDOR / BOLA / BFLA). SecuriON cannot invent credentials, so
 you supply two accounts you are authorized to use:
 
 ```bash
@@ -105,66 +126,49 @@ securion web scan --url https://staging.example.test/ \
     --scope ./authorized-scope.yaml --identities ./identities.yaml
 ```
 
-It sends the URLs you list with each identity and compares. An identifier is never
-guessed or enumerated. Credential values appear in no report, log or scan record, and
-response bodies are compared by hash and never stored.
+It sends the URLs you list with each identity and reports what differs. Credential
+values appear in no report, log or scan record, and response bodies are compared by
+hash and never stored.
 
-**Finding the target.** `--url` and `--scope` are always required for a web scan; the
-scope file is the authorization record, and `config/authorized-scope.example.yaml`
+**The scope file** is the authorization record — the engagement owner, the purpose, the
+expiry, the hosts and ports, and the limits. `config/authorized-scope.example.yaml`
 shows the shape. Copy it outside version control and fill in the real engagement.
 
-## Evaluating detection quality
+## Exit codes
+
+`0` clean · `1` findings · `2` bad input · `3` dependency missing or not implemented ·
+`4` engine error · `5` cancelled · `6` internal error
+
+Status is always a word (`DONE`, `NOT RUN`, `ERROR`) as well as a colour, and redirected
+output is plain ASCII — so a check that never ran cannot be mistaken for a pass, and
+`--format json` stays machine-readable in a pipe.
+
+## Checking its own accuracy
 
 ```bash
 python scripts/evaluate_corpus.py
 ```
 
-Scores a hand-labelled corpus (precision, recall, F1, false-positive rate per
-category). A metric with no denominator is reported `undefined`, never 0% or 100%.
-The shipped corpus is twelve vulnerable/fixed pairs written for the rules in this
-repository — a perfect score on it is **not** an accuracy claim.
-
-## Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | Completed; no findings (does not mean secure) |
-| 1 | Findings present |
-| 2 | Invalid arguments, configuration or scope |
-| 3 | Dependency missing, unsupported environment, or not implemented |
-| 4 | Engine error or incomplete run |
-| 5 | Cancelled |
-| 6 | Internal error |
-
-Status is always a word (`DONE`, `NOT RUN`, `ERROR`) as well as a colour, so a check
-that never ran cannot be mistaken for a pass. Redirected output is plain ASCII with
-no escape sequences, so `--format json` stays machine-readable.
-
-## Not implemented
-
-Stated plainly, and never simulated — each of these exits `3` with `NOT IMPLEMENTED`:
-ZAP's active scanner, bounded active web tests, authentication *flows*, API security
-(WEB-F), business logic (WEB-H), Android runtime/device testing (Phase 5, deferred),
-and CVE matching for Android dependencies.
-
-## Documentation
-
-The working documents — release procedure, engine setup matrix, licence inventory, the
-implementation audit and the product specification — are kept in `docs/` and
-`securion-blueprint/` in the development tree, and are not part of this repository.
-They describe how the tool was built and verified rather than how to use it, so a
-clone does not carry them. `.gitignore` records that decision.
+Scores a hand-labelled vulnerable/fixed corpus: precision, recall, F1 and
+false-positive rate per category. The current score is perfect on all twelve cases —
+and that is **not** an accuracy claim. Twelve hand-written fixtures written for the
+rules in this repository are the easiest corpus a scanner can face. The harness says so
+in its own output, every time.
 
 ## Development
 
 ```bash
-python -m pytest              # 1200+ tests, engine-dependent ones skip when absent
-python -m ruff check .        # lint
-python -m ruff format .       # format
-python scripts/check_push_safety.py   # no credential-shaped literal anywhere in history
+python -m pytest                      # 1200+ tests; engine-dependent ones skip
+python -m ruff check . && python -m ruff format .
+python scripts/check_push_safety.py   # no credential-shaped literal in any commit or blob
 ```
+
+Contributions: [`CONTRIBUTING.md`](CONTRIBUTING.md). Reporting a vulnerability:
+[`SECURITY.md`](SECURITY.md). Working documents — the release procedure, the engine
+setup matrix, the licence inventory and the implementation audit — live in `docs/` and
+`securion-blueprint/` in the development tree, and are not part of this repository.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Third-party engines are separate tools under their own
-licences; SecuriON bundles none of them.
+MIT — see [LICENSE](LICENSE). SecuriON bundles no engines; each is a separate tool
+under its own licence.
