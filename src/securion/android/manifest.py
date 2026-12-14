@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 from xml.etree import ElementTree
 
 from securion.android.axml import AxmlElement, AxmlParseError, parse_axml
@@ -87,6 +88,11 @@ class Component:
     intent_actions: tuple[str, ...] = ()
     intent_categories: tuple[str, ...] = ()
     grant_uri_permissions: bool = False
+    #: True when any intent-filter declares android:autoVerify="true". Android verifies
+    #: an https host against the site's assetlinks.json only when this is set.
+    auto_verify: bool = False
+    #: `scheme://host` for each <data> element that makes this component linkable.
+    deep_link_hosts: tuple[str, ...] = ()
 
     @property
     def is_launcher(self) -> bool:
@@ -230,8 +236,62 @@ def _apply_component(manifest: AndroidManifest, element: AxmlElement) -> None:
             intent_actions=actions,
             intent_categories=categories,
             grant_uri_permissions=element.attr_bool("grantUriPermissions") or False,
+            auto_verify=_any_intent_filter_auto_verified(element),
+            deep_link_hosts=_deep_link_hosts(element),
         )
     )
+
+
+def _any_intent_filter_auto_verified(element: AxmlElement) -> bool:
+    """Whether any intent-filter sets android:autoVerify="true".
+
+    Without it, an https deep link is *unverified*: Android never checks the site's
+    assetlinks.json, so any installed app can register the same host and receive the
+    link first.
+    """
+    for filter_element in element.children:
+        if filter_element.name != "intent-filter":
+            continue
+        if filter_element.attr_bool("autoVerify") is True:
+            return True
+    return False
+
+
+def _deep_link_hosts(element: AxmlElement) -> tuple[str, ...]:
+    """`scheme://host` for each <data> element that makes this component linkable.
+
+    A <data> with only a scheme is a custom-scheme link, which cannot be verified at
+    all; it is recorded as `scheme://`.
+    """
+    hosts: list[str] = []
+    for data_element in element.descendants("data"):
+        scheme = (data_element.attr("scheme") or "").strip()
+        host = (data_element.attr("host") or "").strip()
+        if scheme or host:
+            hosts.append(f"{scheme}://{host}" if host else f"{scheme}://")
+    return tuple(dict.fromkeys(hosts))
+
+
+def _any_element_auto_verified(element: Any, *, namespace: str) -> bool:
+    """`autoVerify` for the ElementTree path, whose attribute keys carry a namespace."""
+    for filter_element in element.findall("intent-filter"):
+        value = filter_element.get(f"{namespace}autoVerify") or filter_element.get("autoVerify")
+        if value is not None and str(value).strip().lower() == "true":
+            return True
+    return False
+
+
+def _element_deep_link_hosts(element: Any, *, namespace: str) -> tuple[str, ...]:
+    """`<data>` values for the ElementTree path."""
+    hosts: list[str] = []
+    for data_element in element.findall("intent-filter/data"):
+        scheme = (
+            data_element.get(f"{namespace}scheme") or data_element.get("scheme") or ""
+        ).strip()
+        host = (data_element.get(f"{namespace}host") or data_element.get("host") or "").strip()
+        if scheme or host:
+            hosts.append(f"{scheme}://{host}" if host else f"{scheme}://")
+    return tuple(dict.fromkeys(hosts))
 
 
 def _qualify(name: str, package: str) -> str:
@@ -316,6 +376,8 @@ def _parse_text_manifest(data: bytes) -> AndroidManifest:
                     intent_actions=actions,
                     intent_categories=categories,
                     grant_uri_permissions=_bool_or_false(child.get(f"{_NS}grantUriPermissions")),
+                    auto_verify=_any_element_auto_verified(child, namespace=_NS),
+                    deep_link_hosts=_element_deep_link_hosts(child, namespace=_NS),
                 )
             )
             if _MAIN_ACTION in actions and _LAUNCHER_CATEGORY in categories:
@@ -401,6 +463,9 @@ def _finding(
 def analyze_manifest(manifest: AndroidManifest) -> list[Finding]:
     """Report the manifest configuration issues, most serious first."""
     findings: list[Finding] = []
+
+    findings.extend(_deep_link_findings(manifest))
+    findings.extend(_provider_findings(manifest))
 
     if manifest.debuggable:
         findings.append(
@@ -531,6 +596,97 @@ def analyze_manifest(manifest: AndroidManifest) -> list[Finding]:
         Severity.UNKNOWN: 5,
     }
     findings.sort(key=lambda f: (severity_order[f.severity], f.source_rule_id or "", f.title))
+    return findings
+
+
+def _deep_link_findings(manifest: AndroidManifest) -> list[Finding]:
+    """A deep link another app could intercept (MOB-F).
+
+    An https host is verifiable through the site's assetlinks.json, and Android checks it
+    only when the intent filter sets android:autoVerify="true". Without that, any
+    installed app can declare the same host and receive the link first. A custom scheme
+    cannot be verified at all, and is reported at a lower severity because apps that use
+    one have no alternative.
+    """
+    findings: list[Finding] = []
+    for component in manifest.components:
+        if not component.deep_link_hosts or not component.effectively_exported:
+            continue
+        if component.is_launcher:
+            continue
+        if component.auto_verify and all(
+            host.startswith("https://") for host in component.deep_link_hosts
+        ):
+            continue
+        http_hosts = [
+            host for host in component.deep_link_hosts if host.startswith(("http://", "https://"))
+        ]
+        custom = [host for host in component.deep_link_hosts if host not in http_hosts]
+        detail = (
+            f"{component.name} handles {', '.join(component.deep_link_hosts)} and is reachable "
+            f"from another app."
+        )
+        if http_hosts:
+            detail += (
+                " The https host is not auto-verified, so Android never checks the site's "
+                "assetlinks.json and any installed app can declare the same host and "
+                "receive the link instead."
+            )
+        if custom:
+            detail += (
+                " A custom scheme cannot be verified at all; any app may register it, so "
+                "never treat its content as trusted."
+            )
+        findings.append(
+            _finding(
+                check_id="android.deeplink-unverified",
+                title="Deep link is not verified against the host",
+                category="ipc",
+                severity=Severity.MEDIUM if http_hosts else Severity.LOW,
+                confidence=Confidence.MEDIUM,
+                detail=detail,
+                recommendation=(
+                    'Add android:autoVerify="true" to the intent filter and publish an '
+                    "assetlinks.json listing this app's signing fingerprint. For a custom "
+                    "scheme, validate every parameter before use."
+                ),
+                line=component.line,
+            )
+        )
+    return findings
+
+
+def _provider_findings(manifest: AndroidManifest) -> list[Finding]:
+    """A ContentProvider that lets a receiver pass its URI on (MOB-F).
+
+    `android:grantUriPermissions="true"` permits the app that received the URI to grant
+    it to a third app. That is how a FileProvider leaks a file beyond the intended
+    recipient, and it is the behaviour worth reporting rather than the provider itself.
+    """
+    findings: list[Finding] = []
+    for component in manifest.components:
+        if component.kind != "provider" or not component.grant_uri_permissions:
+            continue
+        findings.append(
+            _finding(
+                check_id="android.provider-grant-uri-permissions",
+                title="Content provider allows the URI grant to be passed on",
+                category="ipc",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.MEDIUM,
+                detail=(
+                    f'{component.name} sets android:grantUriPermissions="true", so an app '
+                    f"that is handed one of its URIs can grant that access to a third app. "
+                    f"A shared file can therefore reach an app the sender did not choose."
+                ),
+                recommendation=(
+                    "Keep grantUriPermissions only where a URI must be shared, scope "
+                    "file_paths narrowly, and set FLAG_GRANT_READ_URI_PERMISSION per "
+                    "share rather than globally."
+                ),
+                line=component.line,
+            )
+        )
     return findings
 
 
