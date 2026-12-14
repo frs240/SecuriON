@@ -100,6 +100,7 @@ securion                       # interactive menu (TTY only)
 | `securion scope validate --file PATH` | Validate a scope/authorization file |
 | **`securion code scan --path DIR`** | **Assess source code (Phase 2)** |
 | **`securion web scan --url URL --scope FILE`** | **Assess a running web app (Phase 3)** |
+| `securion web scan … --identities FILE` | Compare two authorised identities (WEB-B) |
 | **`securion mobile scan --apk FILE`** | **Analyze an Android APK (Phase 4)** |
 | **`securion mobile source --path DIR`** | **Analyze Android Java/Kotlin source (Phase 4)** |
 | `securion scan list` | List persisted scans |
@@ -152,6 +153,25 @@ never elevates privileges, edits `PATH`, or changes a shell profile.
 
 `securion update` updates SecuriON only. Engine updates need a separately approved
 option and are not implemented.
+
+## Comparing what two accounts can see
+
+```bash
+cp config/identities.example.yaml ./identities.yaml   # fill in two test accounts
+securion web scan --url https://staging.example.test/ \
+    --scope ./authorized-scope.yaml --identities ./identities.yaml
+```
+
+IDOR, BOLA and BFLA are one question: does identity B receive what belongs to identity A.
+Answering it needs two accounts you are authorised to use, and the URLs to compare. Both
+come from your file; SecuriON never invents an identifier or enumerates one.
+
+It sends each URL with each identity and compares. Two identical responses where you
+named the owner are reported as a shared object; a privileged path both identities reach
+is reported as `needs_review`. A 500 is noted as a server error, not a finding.
+
+The credential values are used to make the request and appear in no report, log or scan
+record. Response bodies are compared by hash and never stored.
 
 ## Comparing two scans
 

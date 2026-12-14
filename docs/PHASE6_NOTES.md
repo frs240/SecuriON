@@ -233,8 +233,9 @@ more than a missing one: it teaches the operator to stop reading. Three cases pi
 silence deliberately — mixed content on a plain-HTTP page, a CSRF hint on a GET form, and
 a sniffable-JSON warning beside a `nosniff` header.
 
-WEB-A authentication *flows*, WEB-B IDOR/BOLA/BFLA, WEB-F API security and WEB-H business
-logic remain `NOT_RUN` with a reason. They need authorised test accounts and workflow
+WEB-A authentication *flows*, WEB-F API security and WEB-H business
+logic remain `NOT_RUN` with a reason. WEB-B is PARTIAL: the object and function level
+part, which needs only two supplied identities, is implemented. They need authorised test accounts and workflow
 scenarios, and none of them is faked.
 
 ### Android checks

@@ -17,6 +17,24 @@ code, which can break a pipeline that was silently passing.
 
 Phase 5 (Android runtime, ADB) is deferred and is not part of this release.
 
+### Added — two-identity access-control comparison (WEB-B)
+
+`securion web scan --identities FILE` sends the operator's URLs with two authorised
+identities and reports what differs: a shared object (IDOR/BOLA) or a privileged path
+both reach (BFLA). An identifier is never guessed or enumerated, credential values and
+response bodies never reach a report, and a 500 on the second identity is recorded as a
+server error rather than a finding. Verified end to end against a local server.
+
+### Fixed — credential-shaped literals that blocked the first push
+
+GitHub push protection rejected the first push: two test files held a complete Slack
+token and a complete AWS key id. GitHub scans every commit, so a `.gitignore` entry
+would not have helped — the literal had to leave the source, including from history.
+The values are now assembled from fragments in `tests/fixtures/fake_credentials.py`,
+and `tests/unit/test_no_committed_secrets.py` runs GitHub's own shapes over every text
+file that will be pushed. The CI secret scan no longer looks only in `src/`, which is
+what let the fixtures hold the tokens in the first place.
+
 ### Added — the remaining release items
 
 - **Release-binary engine installation** with checksum verification:

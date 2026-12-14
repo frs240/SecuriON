@@ -25,7 +25,8 @@ user's instruction and is not counted against the release.
 | WEB-A `__Host-` cookie prefix | IMPLEMENTED_AND_TESTED | SecuriON (passive) | `informational`: hardening, not a vulnerability |
 | WEB-A default-credential notice | IMPLEMENTED_AND_TESTED | SecuriON (passive) | reports that a page advertises a default; never tests the credential |
 | WEB-A account enumeration | PLANNED | — | needs bounded differential requests |
-| WEB-B IDOR / BOLA / BFLA | PLANNED | manual-assisted | Requires two authorized identities; not modelled |
+| WEB-B IDOR / BOLA / BFLA | PARTIAL | SecuriON (two-identity compare) | `web scan --identities FILE` sends the operator's URLs with two authorised identities and reports a shared object or a privileged path both reach. No identifier guessing; credentials and bodies never recorded |
+| WEB-B role / tenant boundaries, privilege escalation rules | PLANNED | manual-assisted | Needs a workflow definition a human supplies |
 | WEB-C injection at runtime | PLANNED | ZAP active | Deliberately not enabled: active scanning sends payloads |
 | WEB-C injection in source | IMPLEMENTED_AND_TESTED | Semgrep rules | SQL, command, deserialization, path traversal |
 | WEB-D XSS (reflected/stored/DOM) | PARTIAL | SecuriON (passive) + Semgrep | runtime confirmation is NOT_IMPLEMENTED (needs payloads); static indicators and inline-handler detection are implemented |
