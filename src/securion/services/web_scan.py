@@ -38,6 +38,9 @@ class WebScanOptions:
     zap_url: str | None = None
     #: ZAP API key, if the daemon requires one.
     zap_api_key: str | None = None
+    #: Credentials for the two-identity access-control comparison (WEB-B). Supplied by
+    #: the operator, never by SecuriON, and read-only: no identifier is guessed.
+    identities_path: Path | None = None
 
 
 ALLOWED_PROFILES = (Profile.PASSIVE, Profile.STANDARD)
@@ -115,6 +118,12 @@ def execute(
             if v
         }
 
+    identity_comparison = None
+    if options.identities_path is not None:
+        identity_comparison = _run_identity_comparison(
+            options.identities_path, client=client, gate=gate
+        )
+
     result = orchestrator.run_web_scan(
         url=options.url,
         client=client,
@@ -125,6 +134,9 @@ def execute(
         assess_tls=options.tls,
         adapter_options=adapter_options,
     )
+
+    if identity_comparison is not None:
+        _attach_identity_result(result, identity_comparison)
 
     report_dir = data_dir / "reports" / result.scan.scan_id
     relocate_raw_artifacts(result, pending_raw, report_dir / "raw")
@@ -143,6 +155,66 @@ def execute(
 
     result.scan.audit_log = audit_payload(client)  # type: ignore[attr-defined]
     return result, report_dir, audit_payload(client)
+
+
+def _run_identity_comparison(path: Path, *, client: HttpClient, gate: PolicyGate) -> Any:
+    """Load and run the two-identity comparison, or refuse before any request.
+
+    A bad file is a user error and must not cost a single request: the file is parsed
+    and validated first, and only then is the client used.
+    """
+    from securion.net.identity import compare_identities, load_identities
+
+    try:
+        identity_set = load_identities(path.expanduser().resolve())
+    except ValueError as exc:
+        raise WebScanError(str(exc)) from exc
+
+    # Both identities must be inside the operator's scope. A credential for a host the
+    # scope does not authorise is a mistake, and sending it would be the wrong one.
+    try:
+        for url in identity_set.urls:
+            gate.check_url(url)
+    except PolicyViolation as exc:
+        raise WebScanError(f"identity comparison url is out of scope: {exc}") from exc
+
+    return compare_identities(identity_set, client=client)
+
+
+def _attach_identity_result(result: Any, comparison: Any) -> None:
+    """Turn the comparison into findings and a limitation the report shows."""
+    from securion.models import Finding
+
+    for entry in comparison.findings:
+        finding = Finding(
+            title=entry.title,
+            description=entry.detail,
+            recommendation=entry.recommendation,
+            category=entry.category,
+            sub_category="identity-comparison",
+            asset_id=entry.url,
+            location=entry.url,
+            severity=entry.severity,
+            confidence=entry.confidence,
+            validation_status=entry.validation,
+            source_adapter="securion-identity-compare",
+            source_rule_id=entry.rule_id,
+            cwe_ids=["CWE-639: Authorization Bypass Through User-Controlled Key"],
+        )
+        result.findings.append(finding)
+
+    for note in comparison.notes:
+        result.scan.limitations.append(f"identity comparison: {note}")
+
+    result.scan.limitations.append(
+        "Identity comparison: two identities were compared against the URLs supplied. "
+        "A differing response is an observation; whether it breaks the business rule is "
+        "for a reviewer to decide. Response bodies are hashed, never recorded."
+    )
+    result.scan.environment["identity_comparison"] = (
+        f"{len(comparison.identity_set.identities)} identities, "
+        f"{len(comparison.identity_set.urls)} url(s)"
+    )
 
 
 def audit_payload(client: HttpClient) -> list[dict[str, Any]]:

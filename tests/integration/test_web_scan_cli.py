@@ -687,3 +687,114 @@ class TestExtendedChecksReachTheReport:
         executed = payload["scan"]["tests"]
 
         assert executed["executed"] >= 1
+
+
+class TestIdentityComparisonInWebScan:
+    """WEB-B through the CLI: two authorised identities, supplied by the operator."""
+
+    def _identities(self, tmp_path: Path, port: int) -> Path:
+        path = tmp_path / "identities.yaml"
+        path.write_text(
+            "identities:\n"
+            "  - name: owner\n"
+            "    headers:\n"
+            '      Authorization: "Bearer owner-token"\n'
+            "  - name: other\n"
+            "    headers:\n"
+            '      Authorization: "Bearer other-token"\n'
+            "urls:\n"
+            f'  - "http://127.0.0.1:{port}/object/1"\n'
+            'owner: "owner"\n',
+            encoding="utf-8",
+        )
+        return path
+
+    def test_the_comparison_runs_and_reports_a_shared_object(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        """The server answers the same body regardless of the token: the IDOR shape."""
+        http_server.state.route(
+            "/object/1",
+            Route(status=200, body='{"owner": "owner", "balance": 10}'),
+        )
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = run(
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/object/1"),
+                "--scope",
+                str(scope),
+                "--identities",
+                str(self._identities(tmp_path, http_server.port)),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ]
+        )
+
+        assert result.exit_code in {0, 1}, result.stdout
+        payload = json.loads(result.stdout)
+        rule_ids = {finding["source_rule_id"] for finding in payload["findings"]}
+        assert "http.bola-shared-object" in rule_ids
+
+    def test_the_credential_value_never_reaches_the_report(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        http_server.state.route("/object/1", Route(status=200, body="x"))
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+
+        result = run(
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/object/1"),
+                "--scope",
+                str(scope),
+                "--identities",
+                str(self._identities(tmp_path, http_server.port)),
+                "--data-dir",
+                str(tmp_path / "data"),
+                "--format",
+                "json",
+            ]
+        )
+
+        assert "owner-token" not in result.stdout
+        assert "other-token" not in result.stdout
+
+    def test_the_identity_file_is_validated_before_any_request(
+        self, http_server: LocalServer, tmp_path: Path
+    ) -> None:
+        scope = write_scope(tmp_path / "scope.yaml", host="127.0.0.1", port=http_server.port)
+        broken = tmp_path / "broken.yaml"
+        broken.write_text(
+            "identities:\n"
+            "  - name: only\n"
+            "    headers:\n"
+            '      Authorization: "Bearer a"\n'
+            'urls: ["http://127.0.0.1:1/x"]\n',
+            encoding="utf-8",
+        )
+
+        result = run(
+            [
+                "web",
+                "scan",
+                "--url",
+                http_server.url("/"),
+                "--scope",
+                str(scope),
+                "--identities",
+                str(broken),
+                "--data-dir",
+                str(tmp_path / "data"),
+            ]
+        )
+
+        assert result.exit_code == 2
+        assert http_server.state.requests == []

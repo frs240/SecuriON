@@ -1021,6 +1021,16 @@ def web_scan(
             help="ZAP API key, if the daemon requires one.",
         ),
     ] = None,
+    identities: Annotated[
+        Path | None,
+        typer.Option(
+            "--identities",
+            help=(
+                "YAML file with two authorised identities and the URLs to compare them "
+                "against (WEB-B). Values are used, never recorded."
+            ),
+        ),
+    ] = None,
     data_dir: DataDirOpt = None,
     format: FormatOpt = "table",
 ) -> None:
@@ -1047,6 +1057,7 @@ def web_scan(
         tls=tls,
         zap_url=zap_url,
         zap_api_key=zap_api_key,
+        identities_path=identities,
     )
 
     try:

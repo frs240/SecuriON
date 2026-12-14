@@ -50,6 +50,10 @@ env/
 /securion.yaml
 scope.yaml
 *.local.yaml
+# Real credentials for the two-identity comparison. The committed template is
+# `config/identities.example.yaml`.
+/identities.yaml
+
 
 # A rule pack an operator wrote for their own engagement.
 /rules/
