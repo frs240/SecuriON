@@ -1,8 +1,9 @@
 # Phase 6 — Reporting, evaluation, and release: implementation notes
 
-Status: **in progress**. Implemented so far: SARIF export, the evaluation harness with
-a labelled corpus, scan comparison, and verified wheel/sdist packaging. Not yet started:
-PDF reports, a PyPI test release, and the GitHub release workflow.
+Status: **complete except Phase 5**. Implemented: SARIF, PDF and JSON/HTML export, the
+evaluation harness with a labelled corpus, scan comparison, verified wheel/sdist
+packaging, the engine manager with consent-gated installation, and the V2 provenance and
+coverage work. Phase 5 (Android runtime, ADB) is deferred at the user's instruction.
 
 Everything below was executed in this environment, on Windows 11 with Python 3.14.3.
 Nothing here is a projection.
@@ -184,3 +185,71 @@ tree, exposed three faults that no test caught (see `docs/V1_IMPLEMENTATION_AUDI
 Not verified: `pip install git+https://…` against a public URL. The sdist path is the
 same code, but the URL itself needs a repository the user controls. That is recorded as
 `BLOCKED` in `docs/V2_GAP_MATRIX.md`, not assumed to work.
+
+## 7. The remaining release items (added 2026-12-14)
+
+### Release-binary installation
+
+`securion setup <engine> --from-url <https URL> --checksum <digest> --yes`.
+
+V2.1 §5 forbids guessing a release asset, a version or a checksum, so none is guessed:
+the user supplies the URL and the digest, taken from the project's official release page.
+What SecuriON adds is the part that is easy to get wrong — HTTPS only, streamed with a
+size cap, hashed while streaming, moved into place only after the digest matches, and
+nothing left behind on failure, including the directory. The archive is refused if it
+escapes its destination, contains a link, or expands beyond a limit. Success is confirmed
+by detecting the engine again rather than trusting an exit code.
+
+Verified against a real GitHub release: the transfer completed and a deliberately wrong
+checksum was detected, exit 4, with no file or directory left.
+
+### PDF export
+
+`--format pdf`, rendered from the same persisted `ScanResult`. An optional `[pdf]` extra,
+because `fpdf2` brings Pillow and fonttools and a user who wants HTML should not carry
+them. Without the extra the command exits 3 and prints the install line.
+
+`fpdf2` is LGPL-3.0-only — the only non-permissive dependency in the tree. Imported as a
+library, unmodified, so LGPL does not reach SecuriON's own code; recorded in
+`docs/THIRD_PARTY_LICENSES.md` with what it means for a distributor and why the extra is
+optional.
+
+### PyPI
+
+Trusted Publishing (OIDC), so no token is stored. `pyproject.toml` moved to PEP 639
+(`license = "MIT"` + `license-files`), `twine check` passes, and the homepage placeholder
+was corrected — it had been `github.com/example/securion`, a URL that does not exist,
+which a PyPI page would have shipped as a broken link. `securion-cli` was unclaimed when
+this was written. The one-time publisher setup is the owner's, in `docs/RELEASING.md`.
+
+### Web checks
+
+Ten more passive checks: six for WEB-A, two for WEB-D, four for WEB-G. A web scan now
+runs 22 checks per response instead of 12.
+
+Every check states a precondition and stays silent when it does not hold. The tests fix
+both directions for each one, because a check that fires on a compliant response costs
+more than a missing one: it teaches the operator to stop reading. Three cases pin the
+silence deliberately — mixed content on a plain-HTTP page, a CSRF hint on a GET form, and
+a sniffable-JSON warning beside a `nosniff` header.
+
+WEB-A authentication *flows*, WEB-B IDOR/BOLA/BFLA, WEB-F API security and WEB-H business
+logic remain `NOT_RUN` with a reason. They need authorised test accounts and workflow
+scenarios, and none of them is faked.
+
+### Android checks
+
+- **MOB-D**: the `network_security_config.xml` the manifest names is now read. It was
+  referenced and never opened, so an app with `usesCleartextTraffic="false"` pointing at
+  a config permitting cleartext was reported as though the manifest decided. The XML
+  comes from an untrusted artifact and is parsed defensively; tests pin an external-entity
+  read and a billion-laughs bomb as refused.
+- **MOB-F**: unverified deep links (no `android:autoVerify`), custom schemes, and
+  `grantUriPermissions` pass-on. A launcher activity is not flagged for being exported.
+- **MOB-I**: a Gradle dependency inventory from every build file and version catalog,
+  reporting dynamic versions, snapshots, cleartext repositories and shut-down ones. No
+  CVE matching: that needs an advisory lookup and consent, and the inventory is its input.
+
+Two bugs the tests caught: a guard meant to skip the word "repositories" also skipped
+`repositories { jcenter() }`, and Gradle findings initially lost the build file they came
+from.
