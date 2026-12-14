@@ -10,10 +10,33 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.2.0] - 2026-12-14
 
-Phase 6 reporting and evaluation, plus the fixes a release build exposed. The
-minor version moves because exit codes changed: a command that previously exited
-`0` on failure now returns its documented code, which can break a pipeline that
-was silently passing.
+Phase 6 reporting and evaluation, the V2 provenance/coverage/engine-manager work,
+and the fixes a release build exposed. The minor version moves because exit codes
+changed: a command that previously exited `0` on failure now returns its documented
+code, which can break a pipeline that was silently passing.
+
+Phase 5 (Android runtime, ADB) is deferred and is not part of this release.
+
+### Added — the remaining release items
+
+- **Release-binary engine installation** with checksum verification:
+  `securion setup <engine> --from-url <https URL> --checksum <digest> --yes`. HTTPS
+  only, streamed and hashed while streaming, archive-escape and link refusal, and
+  nothing left behind on any failure.
+- **PDF export** (`--format pdf`) as an optional `[pdf]` extra. Rendered from the same
+  persisted scan as the other formats, with the coverage table and an explicit
+  "incomplete" line when a check did not finish.
+- **PyPI publishing** through Trusted Publishing (OIDC, no stored token), with PEP 639
+  licence metadata. The publisher still has to be configured once by the owner; the
+  project name was unclaimed when this was written.
+- **Web checks** for WEB-A (password over HTTP, CSRF token, cache control, cookie
+  prefix, default-credential notice), WEB-D (inline handlers against the CSP, sniffable
+  JSON) and WEB-G (mixed content, directory listing, exposed config). A web scan now
+  runs 22 checks per response.
+- **Android checks** for MOB-D (the network security config the manifest names),
+  MOB-F (unverified deep links, custom schemes, `grantUriPermissions` pass-on) and
+  MOB-I (Gradle dependency inventory: dynamic versions, snapshots, cleartext and
+  shut-down repositories).
 
 ### Added — V2 provenance, coverage and engine manager
 
