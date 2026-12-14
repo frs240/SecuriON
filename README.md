@@ -149,14 +149,11 @@ and CVE matching for Android dependencies.
 
 ## Documentation
 
-- [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md) — what is verified, how, and what is not
-- [`docs/RELEASING.md`](docs/RELEASING.md) — release and PyPI publication steps
-- [`docs/ENGINE_SETUP_MATRIX.md`](docs/ENGINE_SETUP_MATRIX.md) — engine prerequisites and official sources
-- [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md) — dependency licence inventory
-- [`docs/V1_IMPLEMENTATION_AUDIT.md`](docs/V1_IMPLEMENTATION_AUDIT.md) — what the code implements, with evidence
-- [`docs/V2_GAP_MATRIX.md`](docs/V2_GAP_MATRIX.md) — every specification requirement and its real status
-- [`docs/ADR_IMPLEMENTATION.md`](docs/ADR_IMPLEMENTATION.md) — design decisions
-- [`securion-blueprint/`](securion-blueprint/) — the product specification this implements
+The working documents — release procedure, engine setup matrix, licence inventory, the
+implementation audit and the product specification — are kept in `docs/` and
+`securion-blueprint/` in the development tree, and are not part of this repository.
+They describe how the tool was built and verified rather than how to use it, so a
+clone does not carry them. `.gitignore` records that decision.
 
 ## Development
 

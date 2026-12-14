@@ -6,8 +6,9 @@
 # The fix for that was to remove the literal from the source entirely — see
 # `tests/fixtures/fake_credentials.py` and `tests/unit/test_no_committed_secrets.py`.
 #
-# `docs/`, `tests/` and `securion-blueprint/` are deliberately tracked. See the note at
-# the bottom for why they are not ignored.
+# `docs/` and `securion-blueprint/` are kept out of version control by request: they
+# are working material for the people who build the tool, not part of what a user
+# installs. They stay on disk. See the note at the bottom for what that costs.
 
 # -- byte-compiled / caches -------------------------------------------------
 __pycache__/
@@ -43,6 +44,10 @@ env/
 /evidence/
 /data/
 /engines.json
+
+# Working material, not shipped with the tool. See the note at the bottom.
+/docs/
+/securion-blueprint/
 
 # Local scope and config files. The committed examples are `*.example.yaml` and stay.
 # A real authorization scope is specific to an engagement and does not belong here.
@@ -91,21 +96,24 @@ Thumbs.db
 desktop.ini
 
 # ---------------------------------------------------------------------------
-# Why `tests/`, `docs/` and `securion-blueprint/` are tracked
+# What is tracked, and what is not
 #
-# They are part of the delivered tool, not leftovers:
+#   tests/                Tracked, deliberately. `pyproject.toml` sets
+#                         `testpaths = ["tests"]`, CI runs it, and the fixtures are
+#                         real inputs. Without it the repository cannot prove any claim
+#                         it makes — which is the whole point of the audit documents.
 #
-#   tests/                `pyproject.toml` sets `testpaths = ["tests"]`, the CI
-#                         packaging job runs it, and the Android/APK and evaluation
-#                         fixtures are real inputs a review needs. Removing it would
-#                         leave the repository with no way to prove a claim.
+#   docs/                 Not tracked. Working notes, release procedure and the audits.
+#                         Useful to the people building the tool, not needed to install
+#                         or use it. Kept on disk; run `git add -f docs/<file>` to
+#                         publish one deliberately.
 #
-#   docs/                 README links to 14 files there, including the release
-#                         procedure, the third-party licence inventory, and the audit
-#                         that says what is and is not implemented.
+#   securion-blueprint/   Not tracked, same reason: the specification the tool was built
+#                         against, not part of the tool.
 #
-#   securion-blueprint/   The specification the implementation is measured against. The
-#                         audit references it by section.
+# The cost of hiding `docs/`: the README cannot link the installation procedure, the
+# licence inventory or the statement of what is and is not implemented. The README says
+# where they live instead of linking them, so a reader is not sent to a missing file.
 #
-# What is *not* tracked is anything generated or local: build output, caches, the
-# database, scan reports, a real scope file, and credentials.
+# What is *not* tracked either, for a different reason: anything generated or local —
+# build output, caches, the database, scan reports, a real scope file, credentials.

@@ -229,7 +229,7 @@ jobs:
           # The detector, the redaction rules and the guard test name the patterns on
           # purpose. Everything else must not match.
           allowlist='^(src/securion/adapters/secrets\.py|src/securion/evidence/redact\.py|tests/unit/test_no_committed_secrets\.py|\.github/workflows/ci\.yml)$'
-          hits=$(git grep -nE "$pattern" -- . ':(exclude)securion-blueprint' || true)
+          hits=$(git grep -nE "$pattern" -- . || true)
           offenders=$(echo "$hits" | grep -vE "$allowlist" || true)
           if [ -n "$offenders" ]; then
             echo "::error::credential-shaped literal outside the allowlist"
