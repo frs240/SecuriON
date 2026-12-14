@@ -51,7 +51,10 @@ class TestProcessExitCodes:
         """Exit 0 would read as success to a pipeline. NOT IMPLEMENTED must not."""
         completed = run_module(*args)
         assert completed.returncode == 3, (completed.stdout, completed.stderr)
-        assert "NOT IMPLEMENTED" in completed.stdout.upper()
+
+        # A narrow terminal wraps the phrase across lines, so compare on collapsed
+        # whitespace: the message is what matters, not where the wrap falls.
+        assert "NOT IMPLEMENTED" in " ".join(completed.stdout.upper().split())
 
     def test_missing_required_option_exits_two(self, tmp_path: Path) -> None:
         completed = subprocess.run(

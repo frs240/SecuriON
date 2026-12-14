@@ -183,11 +183,32 @@ jobs:
 
       - name: Audit a clean install of that wheel
         run: |
+          set -eu
           python -m venv /tmp/audit
+          /tmp/audit/bin/python -m pip install --quiet --upgrade pip
           /tmp/audit/bin/python -m pip install --quiet dist/*.whl
           /tmp/audit/bin/python -m pip install --quiet pip-audit
-          # --local audits the environment, not the build host's site-packages.
-          /tmp/audit/bin/python -m pip_audit --progress-spinner off --local
+
+          # Audit the requirements SecuriON declares, not the tooling around it.
+          # `--local` audits the whole environment, which includes `pip` itself and
+          # `pip-audit`'s own dependencies; that reported 12 advisories in `pip` and
+          # failed the job over a package SecuriON neither ships nor imports.
+          # The set that matters: what the wheel declares as its dependencies.
+          /tmp/audit/bin/python - <<'PY' > /tmp/audit/requirements.txt
+          from importlib import metadata
+          from pathlib import Path
+
+          dist = metadata.distribution("securion-cli")
+          for requirement in dist.requires or []:
+              # Keep only runtime requirements: an extra is opt-in.
+              if ";" in requirement and "extra" in requirement.split(";", 1)[1]:
+                  continue
+              print(requirement.split(";")[0].strip())
+          PY
+
+          cat /tmp/audit/requirements.txt
+          /tmp/audit/bin/python -m pip_audit --progress-spinner off \
+            --requirement /tmp/audit/requirements.txt
 
   secret-scan:
     name: No committed secrets

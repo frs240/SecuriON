@@ -191,14 +191,25 @@ def table_box() -> Box:
     return box.ROUNDED if _UNICODE_OK else box.ASCII
 
 
-def configure_typer_boxes(*, unicode_ok: bool) -> None:
-    """Choose Typer's help-panel borders for the current terminal.
+#: Below this many columns Rich truncates the option-name column, so `--url` renders
+#: as `--u` and the help no longer says what the option is called. Measured: at 40
+#: columns Typer's table gives the name column four characters. A split pane or a
+#: phone SSH session is exactly that narrow, so the help is rendered at this floor
+#: and the terminal wraps it — a wrapped line is readable, a truncated name is not.
+_HELP_MIN_WIDTH = 100
 
-    Rich renders help panels with U+2500-family glyphs that a cp1252 console
-    turns into mojibake, and neither ``Console(safe_box=...)`` nor a table-styles
-    setting changes the *panel* border. Typer does not expose the Panel box, so
-    the panel constructor is wrapped to inject the ASCII border when Unicode is
-    unsafe (TERMINAL_UI_DESIGN.md section 10).
+
+def configure_typer_boxes(*, unicode_ok: bool) -> None:
+    """Choose Typer's help-panel borders for the current terminal, and floor its width.
+
+    Rich renders help panels with U+2500-family glyphs that a cp1252 console turns
+    into mojibake, and neither ``Console(safe_box=...)`` nor a table-styles setting
+    changes the *panel* border. Typer does not expose the Panel box, so the panel
+    constructor is wrapped to inject the ASCII border when Unicode is unsafe
+    (TERMINAL_UI_DESIGN.md section 10).
+
+    The width floor is applied for the same reason and was found the same way: a CI
+    failure showed `--url` missing from `--help` at 40 columns.
     """
     global _UNICODE_OK
     from typer import rich_utils
@@ -207,6 +218,10 @@ def configure_typer_boxes(*, unicode_ok: bool) -> None:
     box_name = "ROUNDED" if unicode_ok else "ASCII"
     rich_utils.STYLE_OPTIONS_TABLE_BOX = box_name
     rich_utils.STYLE_COMMANDS_TABLE_BOX = box_name
+
+    # `MAX_WIDTH` is Typer's own hook for the console it builds for help output, so
+    # the floor belongs here rather than in a wrapper around a private function.
+    rich_utils.MAX_WIDTH = _HELP_MIN_WIDTH
 
     if unicode_ok:
         rich_utils.Panel = _RICH_PANEL

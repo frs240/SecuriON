@@ -60,7 +60,21 @@ class TestApkPath:
 
 
 class TestAndroidSourcePath:
-    def test_source_findings_carry_provenance(self, tmp_path: Path) -> None:
+    """Android source analysis runs through Semgrep, so these need the engine.
+
+    `test_provenance_stamping.py` covers the stamping itself with a stub adapter, so
+    skipping here costs no coverage of the behaviour — only of this engine's wiring,
+    which cannot be asserted without the engine.
+    """
+
+    @pytest.fixture(autouse=True)
+    def available(self) -> None:
+        from securion.adapters.semgrep import SemgrepAdapter
+
+        if not SemgrepAdapter().check_availability().is_available:
+            pytest.skip("semgrep is not installed in this environment")
+
+    def test_source_findings_carry_provenance(self, available: None, tmp_path: Path) -> None:
         payload = scan_payload(
             "mobile",
             "source",
