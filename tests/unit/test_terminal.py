@@ -266,3 +266,22 @@ def test_data_dir_path_renders_without_escapes(tmp_path: Path) -> None:
     console = make_console(no_color=True, stream=stream)
     console.print(str(tmp_path))
     assert "\x1b" not in stream.getvalue()
+
+
+def test_a_zero_width_stream_still_renders_readable_output() -> None:
+    """A captured stdout can report width 0, and Rich then lays out at zero columns.
+
+    The symptom is not a wrapped line: `--help` loses the option names entirely,
+    because the name column gets no room. Every other console is floored for the same
+    reason; this pins the case that motivated it.
+    """
+    import io as _io
+
+    console = make_console(no_color=True, stream=_io.StringIO())
+    console.print("--url   Target URL.")
+    console.print("--scope Authorization scope file.")
+
+    rendered = console.file.getvalue()
+    assert "--url" in rendered
+    assert "--scope" in rendered
+    assert console.width >= 80

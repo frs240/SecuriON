@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import os
+import shutil
 import sys
 from typing import Any, TextIO
 
@@ -175,15 +176,28 @@ def make_console(
     """
     target = stream if stream is not None else sys.stdout
     use_color = supports_color(no_color=no_color, stream=target)
+    # An explicit width is honoured exactly: a caller that asks for 40 is testing the
+    # narrow case on purpose. Only a detected width is floored, because Rich reads it
+    # from a captured or unset stdout and can return something unusably small, at which
+    # point wrapping loses whole words rather than moving a line break.
+    resolved_width = width if width is not None else max(_detected_width(target), _MIN_RENDER_WIDTH)
     return Console(
         theme=THEME,
         file=target,
-        width=width,
+        width=resolved_width,
         no_color=not use_color,
         force_terminal=use_color,
         highlight=False,
         soft_wrap=False,
     )
+
+
+def _detected_width(stream: TextIO) -> int:
+    """The stream's width, or the floor when it cannot be measured."""
+    try:
+        return shutil.get_terminal_size((_MIN_RENDER_WIDTH, 24)).columns
+    except (OSError, ValueError):  # pragma: no cover - defensive
+        return _MIN_RENDER_WIDTH
 
 
 def table_box() -> Box:
@@ -196,6 +210,10 @@ def table_box() -> Box:
 #: gives the name column four characters. A split pane or a phone SSH session is
 #: exactly that narrow.
 _HELP_MIN_WIDTH = 100
+
+#: The floor for every console this module builds. Lower than the help floor because a
+#: findings block reads fine at 80; the help table does not.
+_MIN_RENDER_WIDTH = 80
 
 
 def configure_typer_boxes(*, unicode_ok: bool) -> None:
