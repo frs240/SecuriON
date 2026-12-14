@@ -178,18 +178,23 @@ def make_console(
     use_color = supports_color(no_color=no_color, stream=target)
     # An explicit width is honoured exactly: a caller that asks for 40 is testing the
     # narrow case on purpose. Only a detected width is floored, because Rich reads it
-    # from a captured or unset stdout and can return something unusably small, at which
-    # point wrapping loses whole words rather than moving a line break.
-    resolved_width = width if width is not None else max(_detected_width(target), _MIN_RENDER_WIDTH)
-    return Console(
+    # from the standard streams — pipes of an unknown size on a CI runner — and a very
+    # small answer loses whole words rather than moving a line break. `width` alone is
+    # not enough: `Console.width` returns the stored value only when a height is stored
+    # alongside it, so both are set.
+    console = Console(
         theme=THEME,
         file=target,
-        width=resolved_width,
+        width=width,
         no_color=not use_color,
         force_terminal=use_color,
         highlight=False,
         soft_wrap=False,
     )
+    if width is None and console.size.width < _MIN_RENDER_WIDTH:
+        console._width = _MIN_RENDER_WIDTH + 1
+        console._height = console.size.height or 24
+    return console
 
 
 def _detected_width(stream: TextIO) -> int:
@@ -264,12 +269,17 @@ def _install_help_width_floor(rich_utils: Any) -> None:
 
     def with_floor(stderr: bool = False) -> Any:
         console = original(stderr=stderr)
-        # A console with no detectable width reports 0 under a captured stdout, and
-        # Rich then lays the help out at zero columns — the output is a newline. `or 80`
-        # does not catch it because 0 is falsy but the assignment reads as a width.
-        detected = console.width or 0
+        # `Console.width` reads `size`, and `size` returns the stored `_width` only when
+        # `_height` is set too. Assigning `width` alone therefore changes nothing: Rich
+        # goes on to measure the real standard streams, which on a CI runner are pipes of
+        # an unknown width. Setting both pins the geometry, which is the point — this is
+        # what made `--help` lose its option names on Linux and not on Windows.
+        # One column is deducted for a legacy Windows console, so the pinned value is
+        # raised by one and the visible width still meets the floor.
+        detected = console.size.width
         if detected < _HELP_MIN_WIDTH:
-            console.width = _HELP_MIN_WIDTH
+            console._width = _HELP_MIN_WIDTH + 1
+            console._height = console.size.height or 24
         return console
 
     rich_utils._get_rich_console = with_floor
