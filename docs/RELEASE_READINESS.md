@@ -27,7 +27,7 @@ honest boundary.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full suite | `pytest` | **1074 passed, 4 skipped**, exit 0 |
+| Full suite | `pytest` | **1234 passed, 4 skipped**, exit 0 |
 | Lint / format | `ruff check .`, `ruff format --check .` | clean |
 | Wheel build | `python -m build` | wheel + sdist built |
 | Published metadata | `twine check dist/*` | **PASSED** for both |

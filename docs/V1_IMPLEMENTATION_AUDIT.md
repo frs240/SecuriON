@@ -139,7 +139,7 @@ fingerprint deliberately excludes evidence, timestamps and severity
 
 ## 8. Test and CI state
 
-- 1074 tests pass, 4 skip (the MobSF and ADB engine tests, whose engines are absent).
+- 1234 tests pass, 4 skip (the MobSF and ADB engine tests, whose engines are absent).
 - Engine tests are marked and run in a separate CI job with Semgrep and pip-audit
   installed; the main job passes with no engine present.
 - CI runs on `ubuntu-latest` and `windows-latest`, Python 3.11–3.13.
