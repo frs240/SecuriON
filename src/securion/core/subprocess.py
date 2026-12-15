@@ -226,6 +226,36 @@ class SafeRunner:
                 return str(candidate)
         return None
 
+    def _child_environment(self, env: dict[str, str] | None) -> dict[str, str]:
+        """The environment an engine runs with.
+
+        The script directories are prepended to ``PATH`` because some engines are thin
+        launchers that resolve a second executable **by name**. `semgrep.exe` does
+        exactly that for `pysemgrep`, and when the directory holding both is not on the
+        inherited `PATH` the launcher exits 127 with
+        ``run "pysemgrep": No such file or directory`` — which reached the user as an
+        Android source scan reporting `NOT RUN`, indistinguishable from a broken
+        install. SecuriON already knows that directory: it is where it found the
+        launcher in the first place.
+
+        Prepended rather than appended so the engine's own directory wins, and merged
+        with whatever the caller passed rather than replacing it.
+        """
+        environment = _base_environment()
+        if env is not None:
+            environment.update(env)
+
+        directories = [str(path) for path in (self.script_dirs or ()) if path.is_dir()]
+        if directories:
+            inherited = environment.get("PATH", "")
+            entries = directories + [part for part in inherited.split(os.pathsep) if part]
+            seen: list[str] = []
+            for entry in entries:
+                if entry not in seen:
+                    seen.append(entry)
+            environment["PATH"] = os.pathsep.join(seen)
+        return environment
+
     def run(
         self,
         command: list[str],
@@ -256,9 +286,7 @@ class SafeRunner:
         resolved = self.resolve(command[0])
         argv = [resolved, *command[1:]]
 
-        environment = _base_environment()
-        if env is not None:
-            environment.update(env)
+        environment = self._child_environment(env)
 
         started = time.monotonic()
         self._calls += 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import sysconfig
 from pathlib import Path
@@ -59,6 +60,64 @@ class TestUserInstallScriptDirectory:
         runner = SafeRunner(cwd=tmp_path, script_dirs=(beside, per_user))
 
         assert Path(runner.resolve("fake-tool")).resolve() == tool.resolve()
+
+
+class TestChildEnvironment:
+    """An engine must be able to find its own helper executables.
+
+    `semgrep.exe` is a launcher that runs `pysemgrep` by name. When the directory
+    holding both is not on the inherited `PATH` — the per-user Scripts directory on a
+    Windows machine whose site-packages is not writable — the launcher fails with
+    ``run "pysemgrep" "--version": No such file or directory`` and exits 127. Every
+    Android source scan then reported `NOT RUN` with that message, which looks like a
+    broken install and is really SecuriON failing to hand the child a usable `PATH`.
+    """
+
+    def test_an_engine_sees_the_script_directory_on_its_path(self, tmp_path: Path) -> None:
+        scripts = tmp_path / "engine-scripts"
+        scripts.mkdir()
+        (scripts / "helper-probe.py").write_text("print('helper found')", encoding="utf-8")
+
+        runner = SafeRunner(cwd=tmp_path, script_dirs=(scripts,))
+        result = runner.run([_python(), "-c", "import os,sys; print(os.environ.get('PATH',''))"])
+
+        assert result.returncode == 0, result.stderr
+        assert str(scripts) in result.stdout.split(os.pathsep)
+
+    def test_a_caller_supplied_environment_still_gets_the_script_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """The extra directory is added to whatever the caller passes, not replaced."""
+        scripts = tmp_path / "engine-scripts"
+        scripts.mkdir()
+        runner = SafeRunner(cwd=tmp_path, script_dirs=(scripts,))
+
+        result = runner.run(
+            [_python(), "-c", "import os; print(os.environ.get('PATH',''))"],
+            env={"PATH": "/sentinel"},
+        )
+
+        entries = result.stdout.strip().split(os.pathsep)
+        assert "/sentinel" in entries
+        assert str(scripts) in entries
+
+    def test_a_credential_in_the_environment_is_still_withheld(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """Widening PATH must not widen the allowlist; this is the property that
+        keeps an engine from reading the caller's tokens."""
+        monkeypatch.setenv("SECURION_TEST_TOKEN", "should-not-leak")
+        runner = SafeRunner(cwd=tmp_path, script_dirs=(tmp_path,))
+
+        result = runner.run(
+            [_python(), "-c", "import os; print(os.environ.get('SECURION_TEST_TOKEN',''))"]
+        )
+
+        assert result.stdout.strip() == ""
+
+
+def _python() -> str:
+    return sys.executable
 
 
 class TestCommandConstruction:

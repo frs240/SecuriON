@@ -6,7 +6,44 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Documentation — the Windows `PATH` step now says to reopen the terminal
+### Fixed — an engine installed on Windows reported NOT RUN with `pysemgrep` missing
+
+A real transcript: `mobile source --path <Android project>` returned `Status: ERROR`,
+zero findings, and
+
+```
+Android source analysis unavailable: semgrep --version exited 127:
+executing pysemgrep failed: run "pysemgrep" "--version": No such file or directory
+```
+
+`semgrep.exe` is a launcher that resolves `pysemgrep` **by name**. SecuriON found the
+launcher correctly — it searches the per-user Scripts directory itself — but handed the
+child process the inherited `PATH`, which on that machine did not contain that
+directory. The launcher then could not find its own sibling.
+
+`SafeRunner` now prepends the script directories it already knows about to the child's
+`PATH`. The credential allowlist is unchanged; only the search path widens. Verified on
+the same project with the directory removed from `PATH`: the scan goes from `ERROR` /
+zero findings to `DONE` with two findings, and SAST behaves the same.
+
+### Added — arrow-key menu, and a generated scope for a first web scan
+
+- **The menu is navigable with the arrow keys.** `questionary` is now a core dependency,
+  because the guided path is the documented way to start the tool. Typing a digit still
+  works, and a terminal that cannot render the prompt falls back to a typed question.
+  Two outcomes that used to share a `None` return — *the user cancelled* and *this
+  terminal cannot prompt* — are now distinct; conflating them made a piped session
+  reprint the menu instead of asking for input.
+- **`[1] Web` writes a scope when you have none.** It asks whether you own the target or
+  are authorized to test it, who authorizes, and why, then writes a scope covering that
+  one host, for eight hours, at one request per second, in the data directory — not the
+  working directory, where it would follow you into the next project. No consent, no
+  file. The document is validated by the real `Scope` model before it is written, so an
+  unusable scope never reaches disk.
+- **A `file://` URL is refused with the command that works.** That was the case in the
+  transcript; the message now names `securion code scan --path`.
+
+## [0.2.2] - 2026-12-15
 
 A user installed 0.2.2 successfully and still got `securion is not recognized` on the
 next line: pip printed the "installed in ... which is not on PATH" warning, the package
@@ -16,7 +53,8 @@ does not reach any terminal that is already open — including the one that just
 command. The README now leads with the module form, which needs no `PATH` change, and
 says plainly to close every terminal and open a new one before trying `securion` again.
 
-## [0.2.2] - 2026-12-15
+### Documentation — the Windows `PATH` step says to reopen the terminal
+
 
 ### Added — the interactive menu actually runs an assessment
 

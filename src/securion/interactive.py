@@ -21,11 +21,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from securion import scope_writer
 from securion.services.web_scan import WebScanOptions
 
 #: An ``ask``-style prompt: (question, default=) -> the answer. Injected so a test
 #: drives the flow without a terminal, and so the wizard does not depend on Typer.
 Ask = Callable[..., str]
+
+#: A yes/no question: (question, default=) -> bool. Separate from ``Ask`` because the
+#: consent question must never be answered by accident with an empty line.
+Confirm = Callable[..., bool]
 
 
 @dataclass(frozen=True)
@@ -64,37 +69,184 @@ def entry_for(key: str) -> MenuEntry | None:
     return None
 
 
+#: A picker returns a label from ``choices``, ``None`` when the user cancelled (Esc,
+#: Ctrl+C), or :data:`UNAVAILABLE` when it cannot prompt here at all. Those last two
+#: are different outcomes: one is "the user said no", the other is "ask another way".
+UNAVAILABLE = object()
+
+Picker = Callable[[str, list[str]], "str | object | None"]
+
+
+def arrow_picker(question: str, choices: list[str]) -> str | object | None:
+    """Arrow-key selection, or :data:`UNAVAILABLE` when it cannot be done here.
+
+    `questionary` needs a real terminal. In a pipe it fails, and a console that cannot
+    render the prompt fails the same way; both mean "ask plainly instead", which is not
+    the same as the user declining. Returning a sentinel rather than ``None`` keeps
+    those apart: conflating them made the menu treat every unpromptable terminal as a
+    cancel, so the typed fallback was never reached and the menu reprinted itself.
+    """
+    try:
+        import questionary
+    except ImportError:  # pragma: no cover - present on every normal install
+        return UNAVAILABLE
+    try:
+        return questionary.select(question, choices=choices).ask()
+    except Exception:
+        # A prompt that cannot render is not a reason to fail the session.
+        return UNAVAILABLE
+
+
+def choose_entry(
+    *,
+    pick: Picker | None = None,
+    ask: Ask | None = None,
+) -> MenuEntry | None:
+    """Ask which assessment to run. ``None`` means the user cancelled.
+
+    The arrow-key picker is preferred because a menu that only accepts a typed digit
+    is the one part of this program that feels older than it. Everything below the
+    picker exists so its absence is never fatal: no terminal, no dependency, a failed
+    prompt, or Ctrl+C all end up either at a typed question or out of the menu.
+    """
+    labels = [f"[{entry.key}] {entry.label}" for entry in MENU_ENTRIES]
+
+    if pick is not None:
+        answer = pick("Select an assessment", labels)
+        if answer is None:
+            return None
+        if answer is not UNAVAILABLE:
+            for entry, label in zip(MENU_ENTRIES, labels, strict=True):
+                if answer == label:
+                    return entry
+            return entry_for(str(answer))
+        # Fall through to the typed question rather than guessing.
+
+    ask = ask or _typed_prompt
+    return entry_for(ask("Select", default="0"))
+
+
+def _typed_prompt(prompt: str, *, default: str = "") -> str:
+    """The fallback question: a plain line of input, no escape sequences."""
+    import typer
+
+    return typer.prompt(prompt, default=default, show_default=False)
+
+
 def plan_web(
-    *, ask: Ask, data_dir: Path, default_scope: Path | None = None
+    *,
+    ask: Ask,
+    data_dir: Path,
+    default_scope: Path | None = None,
+    confirm: Confirm | None = None,
 ) -> WebScanOptions | None:
     """Collect a web assessment plan, or ``None`` when the user backed out.
+
+    Two ways to arrive at a scope, and the difference between them is the whole safety
+    story:
+
+    - **Point at a file you already hold.** Nothing new is authorised; the engagement
+      record exists and SecuriON only reads it.
+    - **Answer for a scope SecuriON writes.** The operator has to say, in a question
+      whose wording names the claim, that they own the target or are authorised to test
+      it — and the file is then sized to that one host for a few hours. Saying no ends
+      the flow; so does an empty answer.
 
     Returns options, not a validated scan: `web_scan.execute` still runs every check,
     including the scope parse. Doing that here as well would be a second implementation
     of the boundary that matters most.
     """
-    _ = data_dir
     url = ask("Target URL: ").strip()
     if not url:
         return None
 
-    prompt = "Scope file: " if default_scope is None else f"Scope file [{default_scope}]: "
-    answer = ask(prompt, default=str(default_scope or "")).strip()
-    if not answer:
-        print(
-            "A scope file is required and cannot be generated here: it is the record of "
-            "who authorized this assessment. Copy config/authorized-scope.example.yaml, "
-            "fill in the real engagement, and run again."
-        )
-        return None
-
-    scope_path = Path(answer).expanduser().resolve()
-    if not scope_path.is_file():
-        # Checked before the scan so a typo does not look like a failed assessment.
-        print(f"No scope file at {scope_path}.")
+    scope_path = _existing_scope(ask=ask, default_scope=default_scope)
+    if scope_path is None:
+        scope_path = _generated_scope(url=url, ask=ask, confirm=confirm, data_dir=data_dir)
+    if scope_path is None:
         return None
 
     return WebScanOptions(url=url, scope_path=scope_path)
+
+
+def _existing_scope(*, ask: Ask, default_scope: Path | None) -> Path | None:
+    """An operator-supplied file, or ``None`` if they did not name a usable one."""
+    prompt = "Scope file (or Enter to write one from your answers): "
+    if default_scope is not None:
+        prompt = f"Scope file [{default_scope}]: "
+    answer = ask(prompt, default=str(default_scope or "")).strip()
+    if not answer:
+        return None
+
+    path = Path(answer).expanduser().resolve()
+    if not path.is_file():
+        # Checked before the scan so a typo does not look like a failed assessment.
+        print(f"No scope file at {path}.")
+        return None
+    return path
+
+
+def _generated_scope(*, url: str, ask: Ask, confirm: Confirm | None, data_dir: Path) -> Path | None:
+    """Write a scope from the operator's answers, or explain why not.
+
+    The consent question is asked separately from the target, and it is not
+    default-yes. A prompt that defaulted to yes would make the recorded claim a
+    formality, and the file is the only evidence that anyone was asked.
+    """
+    print()
+    print("No scope file given. SecuriON can write one that covers exactly this URL.")
+    print("It records your answers as the authorization, so they have to be true:")
+    confirmed = (
+        confirm(
+            "I own " + target_host(url) + " or have permission to test it",
+            default=False,
+        )
+        if confirm is not None
+        else ask("Type 'yes' to confirm you own or may test this target: ").strip().lower()
+        in {"y", "yes"}
+    )
+    if not confirmed:
+        print("Not confirmed, so no scope was written and no request was sent.")
+        return None
+
+    owner = ask("Who authorizes this assessment (your name or organization): ").strip()
+    if not owner:
+        print("An authorization needs an owner; none was given.")
+        return None
+
+    purpose = ask("Purpose of the assessment: ").strip()
+    if not purpose:
+        print("An authorization needs a stated purpose; none was given.")
+        return None
+
+    try:
+        document = scope_writer.build(url=url, owner=owner, purpose=purpose)
+    except scope_writer.ScopeNotCreated as exc:
+        print(str(exc))
+        return None
+
+    path = scope_writer.write(document, directory=_scope_dir(data_dir))
+    print()
+    print(f"Wrote {path}")
+    print("It covers this one host, for a few hours, at one request per second.")
+    print("Edit or delete it if that is not what you meant.")
+    return path
+
+
+def _scope_dir(data_dir: Path) -> Path:
+    """Scopes written from the menu live with the other scan data, not in the cwd.
+
+    A file dropped into the current directory would follow the operator into the next
+    project and read as an authorization they no longer remember giving.
+    """
+    return data_dir / "scopes"
+
+
+def target_host(url: str) -> str:
+    """The host in ``url``, for a consent question that names what it covers."""
+    from urllib.parse import urlsplit
+
+    return urlsplit(url.strip()).hostname or url
 
 
 def plan_mobile(*, ask: Ask, default_path: Path | None = None) -> MobileChoice | None:

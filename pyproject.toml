@@ -37,6 +37,12 @@ dependencies = [
     # runtime dependency rather than an optional one: a core check must not depend on
     # an extra.
     "defusedxml>=0.7",
+    # Arrow-key menu selection. A core dependency, not an extra: `securion` with no
+    # arguments is the documented way to start the tool, and a menu that only accepts
+    # typed digits is the part users find least usable. It falls back to plain input
+    # when the terminal cannot do the prompt, so a dependency failure is never a
+    # hang.
+    "questionary>=2.0",
 ]
 
 [project.optional-dependencies]

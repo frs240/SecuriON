@@ -21,7 +21,7 @@ from securion.core.exit_codes import ExitCode
 from securion.core.logging import configure_logging
 from securion.core.scope import Scope
 from securion.engines.registry import SetupRegistry
-from securion.interactive import MENU_ENTRIES, entry_for, render_menu
+from securion.interactive import MENU_ENTRIES, render_menu
 from securion.main_help import ROOT_HELP
 from securion.models import ToolRunStatus
 from securion.reporting.pdf import PdfUnavailable
@@ -191,14 +191,15 @@ def _run_interactive() -> None:
         console.print()
         console.print(render_menu())
         try:
-            choice = typer.prompt("Select", default="0", show_default=False)
-        except (typer.Abort, KeyboardInterrupt, EOFError):
+            entry = wizard.choose_entry(pick=wizard.arrow_picker)
+        except (KeyboardInterrupt, EOFError):
             console.print("\nCancelled.")
             raise typer.Exit(ExitCode.CANCELLED) from None
 
-        entry = entry_for(choice)
         if entry is None:
-            console.print(f"Unrecognised option: {choice!r}. Enter one of 1, 2, 0.")
+            # Either the user cancelled the prompt or typed something unrecognised.
+            # Both put the menu back rather than exiting the session.
+            console.print("[dim]Not a choice. Enter 1, 2 or 0.[/dim]")
             continue
         if entry.key == "0":
             raise typer.Exit(ExitCode.OK)
@@ -215,11 +216,14 @@ def _wizard_web() -> ExitCode | None:
     """Guide a web assessment. Returns the scan's exit code, or None if it did not run."""
     from securion.services import web_scan as web_scan_service
 
-    plan = wizard.plan_web(ask=typer.prompt, data_dir=_data_dir(None))
+    resolved_data_dir = _data_dir(None)
+    plan = wizard.plan_web(
+        ask=typer.prompt,
+        confirm=typer.confirm,
+        data_dir=resolved_data_dir,
+    )
     if plan is None:
         return None
-
-    resolved_data_dir = _data_dir(None)
     try:
         result, _report_dir, audit_log = web_scan_service.execute(plan, resolved_data_dir)
     except web_scan_service.WebScanError as exc:

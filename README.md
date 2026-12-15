@@ -79,6 +79,13 @@ it had when it started, so a change does not reach terminals that are already op
 including the one you ran the command in. If you skip this, the same "not recognized"
 message appears even though the `PATH` is now correct.
 
+Or let the repository do it, which also explains what it changed:
+
+```powershell
+python scripts/fix_path.py            # report only
+python scripts/fix_path.py --apply    # add the user PATH entry
+```
+
 Confirm which one you are running:
 
 ```powershell
@@ -96,7 +103,8 @@ Start SecuriON directly from your terminal:
 securion
 ```
 
-In an interactive terminal, the current menu appears:
+In an interactive terminal, the menu appears and is navigated with the **arrow keys**
+(Enter to choose). Typing a number still works.
 
 ```text
   SecuriON - select an assessment:
@@ -106,16 +114,26 @@ In an interactive terminal, the current menu appears:
   [0] Exit
 ```
 
-Selecting `1` or `2` opens a guided flow that runs the same assessment as the command
-line, with the same validation:
+Selecting `1` or `2` runs the same assessment as the command line, with the same
+validation:
 
-- **[1] Web** asks for a URL and a scope file, then runs the passive checks. It will not
-  proceed without a scope file you already hold: the guided flow never creates the
-  authorization record.
+- **[1] Web** asks for a URL. If you already have a scope file, point at it. If you do
+  not, SecuriON asks whether you own the target or are authorized to test it, who is
+  authorizing, and why — then writes a scope covering **that one host, for a few hours,
+  at one request per second**, and runs the passive checks.
+
+  The written scope is a record of your answers, so SecuriON asks rather than assumes.
+  Decline the question and no file is written and no request is sent. To widen a scope,
+  edit the file by hand; that edit is the record of you deciding to.
+
 - **[2] Mobile** asks for an APK or an Android project directory, then runs the matching
   static analysis. No MobSF server is required.
 
 The summary is printed, then you return to the menu. Choose `0` to leave.
+
+> **A local file is not a web target.** Pasting `file:///.../index.html` as a URL is
+> refused, with a pointer to `securion code scan --path`. A web scan needs an `http` or
+> `https` URL; source code is scanned without touching the network.
 
 Check your environment and available commands:
 
