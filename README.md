@@ -50,13 +50,41 @@ Check the installed version:
 securion --version
 ```
 
-If Windows cannot recognize `securion`, use the module form instead. It does not depend on the Scripts directory being on `PATH`:
+### If Windows says `securion is not recognized`
+
+The install succeeded; pip put `securion.exe` in a per-user Scripts directory that is
+not on your `PATH`. pip says so itself, in the line beginning
+`WARNING: The script securion.exe is installed in ...`. Two fixes:
+
+**Use the module form.** It needs no `PATH` change and always works:
 
 ```powershell
-python -m securion --help
+python -m securion
+python -m securion --version
 ```
 
-You can also add the Scripts directory reported by `pip` to your user `PATH`, then reopen the terminal.
+Every `securion ...` command in this README works the same way as
+`python -m securion ...`.
+
+**Or put the directory pip named on your `PATH`, once:**
+
+```powershell
+$dir = "$env:APPDATA\Python\Python314\Scripts"   # the path pip reported
+[Environment]::SetEnvironmentVariable(
+    "Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
+```
+
+**Then close every terminal and open a new one.** Windows gives each process the `PATH`
+it had when it started, so a change does not reach terminals that are already open —
+including the one you ran the command in. If you skip this, the same "not recognized"
+message appears even though the `PATH` is now correct.
+
+Confirm which one you are running:
+
+```powershell
+securion --version          # works after the new terminal
+python -m securion --version  # works immediately
+```
 
 ---
 

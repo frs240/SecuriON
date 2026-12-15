@@ -4,6 +4,18 @@ All notable changes to SecuriON are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Documentation — the Windows `PATH` step now says to reopen the terminal
+
+A user installed 0.2.2 successfully and still got `securion is not recognized` on the
+next line: pip printed the "installed in ... which is not on PATH" warning, the package
+was present, and `python -m securion --version` answered 0.2.2. The missing step was
+that Windows hands each process the `PATH` it had at startup, so adding the directory
+does not reach any terminal that is already open — including the one that just ran the
+command. The README now leads with the module form, which needs no `PATH` change, and
+says plainly to close every terminal and open a new one before trying `securion` again.
+
 ## [0.2.2] - 2026-12-15
 
 ### Added — the interactive menu actually runs an assessment
