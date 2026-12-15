@@ -25,7 +25,7 @@ SecuriON brings security scanners and built-in checks into one command-line work
  |____/ \___|\___| |_|_| \_\\___/|_| \_|
 
           SECURION SECURITY ASSESSMENT
-                     v0.2.2
+                     v0.2.3
 
                AUTHORIZED TESTING ONLY
 ```

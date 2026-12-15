@@ -4,7 +4,7 @@ All notable changes to SecuriON are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.3] - 2026-12-15
 
 ### Fixed — an engine installed on Windows reported NOT RUN with `pysemgrep` missing
 
@@ -42,6 +42,10 @@ zero findings to `DONE` with two findings, and SAST behaves the same.
   unusable scope never reaches disk.
 - **A `file://` URL is refused with the command that works.** That was the case in the
   transcript; the message now names `securion code scan --path`.
+- **`scripts/fix_path.py`** reports, and on `--apply` fixes, a per-user Scripts
+  directory missing from `PATH` — the other reason `securion` was not recognised after a
+  successful install. It touches only the user `PATH`, never the machine-wide one, and
+  needs no administrator rights.
 
 ## [0.2.2] - 2026-12-15
 
