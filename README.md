@@ -42,30 +42,34 @@ downloaded without `--yes`, and no privilege is ever elevated.
 
 ## Try it in 30 seconds
 
+This works on a fresh install with **no engines**, because the secret scanner is built
+in. It is the one check that never depends on something you have to install:
+
 ```bash
-mkdir -p /tmp/demo && cat > /tmp/demo/app.py <<'PY'
-import sqlite3, subprocess
-def get(conn, uid):
-    return conn.cursor().execute("SELECT * FROM users WHERE id = " + uid)
-def run(cmd):
-    return subprocess.run("echo " + cmd, shell=True)
+mkdir -p /tmp/demo && cat > /tmp/demo/config.py <<'PY'
+AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
+GITHUB_TOKEN = "ghp_00000000000000000000000000000000000000"
 PY
 
-securion code scan --path /tmp/demo
+securion code scan --path /tmp/demo --checks secrets
 ```
 
 ```
 Findings (2)
-   1. HIGH securion.python.sql-injection.string-concat
-      src/app.py:4:12
-      rule securion.python.sql-injection.string-concat via semgrep
-   2. HIGH securion.python.command-injection.shell-true
-      src/app.py:7:12
-      rule securion.python.command-injection.shell-true via semgrep
+   1. HIGH AWS access key id
+      config.py:1:12
+      rule securion.secret.aws-access-key via securion-secrets
+   2. HIGH GitHub token
+      config.py:2:17
+      rule securion.secret.github-token via securion-secrets
 ```
 
-That is the real output, not an illustration. The line and column are the engine's;
-SecuriON never invents a location.
+That is the real output, not an illustration. Exit code `1` means findings were found;
+the values themselves are withheld from the report by design.
+
+SAST needs Semgrep, and dependency analysis needs pip-audit. `securion doctor` says
+which are present, and a check whose engine is missing is reported `NOT RUN` with the
+reason — never silently skipped, never a false pass.
 
 ## Four things to scan
 
