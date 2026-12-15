@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.table import Table
 
 from securion import __version__, engines
+from securion import interactive as wizard
 from securion.comparison import compare_scans
 from securion.comparison import render_text as render_comparison_text
 from securion.core.config import load_config, validate_config_file
@@ -178,6 +179,13 @@ def root(
 
 
 def _run_interactive() -> None:
+    """The guided path. Every branch calls the same service as its direct command.
+
+    A wizard that built its own scan would be a second implementation of the scope
+    gate, and the first thing to drift. So each choice collects arguments and then
+    reuses the command's own service, with the command's own validation, and the same
+    exit code on the way out.
+    """
     _print_banner()
     while True:
         console.print()
@@ -196,7 +204,69 @@ def _run_interactive() -> None:
             raise typer.Exit(ExitCode.OK)
 
         console.print()
-        _not_implemented(entry.label, entry.phase or "a later phase", pause=True)
+        code = _wizard_web() if entry.key == "1" else _wizard_mobile()
+        # Back to the menu rather than exiting: a guided session is a session, and
+        # `0` is how the user leaves it.
+        if code is not None:
+            console.print(f"[dim]Finished. Exit code: {int(code)}.[/dim]")
+
+
+def _wizard_web() -> ExitCode | None:
+    """Guide a web assessment. Returns the scan's exit code, or None if it did not run."""
+    from securion.services import web_scan as web_scan_service
+
+    plan = wizard.plan_web(ask=typer.prompt, data_dir=_data_dir(None))
+    if plan is None:
+        return None
+
+    resolved_data_dir = _data_dir(None)
+    try:
+        result, _report_dir, audit_log = web_scan_service.execute(plan, resolved_data_dir)
+    except web_scan_service.WebScanError as exc:
+        console.print(str(exc))
+        return ExitCode.INVALID_INPUT
+    except KeyboardInterrupt:
+        console.print("Cancelled. Partial results, if any, were saved.")
+        return ExitCode.CANCELLED
+
+    stored = reports.load(resolved_data_dir, result.scan.scan_id)
+    if stored is not None:
+        reports.render_summary(console, stored)
+        if audit_log:
+            console.print()
+            console.print(f"Requests made: {len(audit_log)}", style="dim")
+    return _scan_exit_code(result)
+
+
+def _wizard_mobile() -> ExitCode | None:
+    """Guide an Android assessment: an APK, or a source tree."""
+    from securion.services import mobile_scan as mobile_scan_service
+
+    choice = wizard.plan_mobile(ask=typer.prompt)
+    if choice is None:
+        return None
+
+    resolved_data_dir = _data_dir(None)
+    try:
+        if choice.mode == "apk":
+            options = mobile_scan_service.MobileScanOptions(apk=choice.path)
+            result, _report_dir = mobile_scan_service.execute(options, resolved_data_dir)
+        else:
+            source_options = mobile_scan_service.MobileSourceOptions(path=choice.path)
+            result, _report_dir = mobile_scan_service.execute_source(
+                source_options, resolved_data_dir
+            )
+    except mobile_scan_service.MobileScanError as exc:
+        console.print(str(exc))
+        return ExitCode.INVALID_INPUT
+    except KeyboardInterrupt:
+        console.print("Cancelled.")
+        return ExitCode.CANCELLED
+
+    stored = reports.load(resolved_data_dir, result.scan.scan_id)
+    if stored is not None:
+        reports.render_summary(console, stored)
+    return _scan_exit_code(result)
 
 
 # -- doctor -----------------------------------------------------------------
