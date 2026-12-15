@@ -36,6 +36,15 @@ pip install "securion-cli[pdf]"         # plus PDF export
 pip install "securion-cli[engines,pdf]" # both
 ```
 
+**Already installed an older version?** A plain `pip install` will not replace it — it
+reports `Requirement already satisfied` and changes nothing. Add `--upgrade`, and install
+the extra in the same command (an extra is a property of the version being installed):
+
+```bash
+pip install --upgrade "securion-cli[engines]"
+securion --version                      # confirm it moved
+```
+
 **If `securion` is not recognized**, pip installed the command into a scripts directory
 that is not on your `PATH` — it says so during the install. Either run
 `python -m securion` (always works, no `PATH` change), or add the directory pip named:
