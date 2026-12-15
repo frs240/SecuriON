@@ -16,12 +16,13 @@ Two rules from V2.1 decide the behaviour:
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+
+from securion.core.subprocess import find_executable
 
 
 class EngineStatus(StrEnum):
@@ -217,11 +218,17 @@ def _default_probe(executable: str) -> str | None:
 def detect(
     engine: EngineDefinition,
     *,
-    which: Callable[[str], str | None] = shutil.which,
+    which: Callable[[str], str | None] | None = None,
     probe: VersionProbe | None = None,
     registered_path: str | None = None,
 ) -> Detection:
-    """Locate an engine and read its version. Changes nothing on the host."""
+    """Locate an engine and read its version. Changes nothing on the host.
+
+    ``which`` is resolved at call time rather than bound as a default, so a test can
+    substitute it: a suite that only passes because a real engine happens to be
+    installed is testing this machine, not this code.
+    """
+    which = which or find_executable
     probe = probe or _default_probe
 
     if not engine.is_executable:

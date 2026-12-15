@@ -70,6 +70,8 @@ scope.yaml
 # The push-protection error log. It contains a secret-unblock URL specific to this
 # repository, so it must not be committed.
 git_output_error
+# A pasted terminal session kept for diagnosis. Local scratch, not a project file.
+test_output.txt
 
 # -- secrets and credentials -------------------------------------------------
 .env

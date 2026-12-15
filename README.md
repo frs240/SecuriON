@@ -28,17 +28,43 @@ records why, and refuses to report a check that never ran as a pass.
 ## Install
 
 ```bash
-pip install securion-cli              # from PyPI
-pip install "securion-cli[pdf]"       # with PDF export
-securion doctor                       # what is installed and usable
+pip install securion-cli                # the CLI
+pip install "securion-cli[engines]"     # plus Semgrep and pip-audit, the two engines
+pip install "securion-cli[pdf]"         # plus PDF export
+pip install "securion-cli[engines,pdf]" # both
 ```
 
-Python 3.11–3.13 on Windows and Linux. macOS is untested.
+**If `securion` is not recognized**, pip installed the command into a scripts directory
+that is not on your `PATH` — it warns about this during the install. Use the module form,
+which always works and needs no `PATH` change:
 
-Engines are **separate tools** and are never installed for you. `securion doctor` shows
-which are present; `securion engines list` lists all six with their official source.
-`securion setup semgrep --yes` installs the one that ships as a pip package. Nothing is
-downloaded without `--yes`, and no privilege is ever elevated.
+```bash
+python -m securion doctor
+python -m securion code scan --path ./my-project
+```
+
+Or add the directory pip named to `PATH` once, then use `securion` on its own. On Windows
+that directory is usually `%APPDATA%\Python\Python3XX\Scripts`.
+
+Python 3.11+ on Windows and Linux. Tested on 3.11–3.14; macOS is untested.
+
+### About engines
+
+SecuriON orchestrates separate tools; installing it does not install all of them.
+`[engines]` covers the two that are pip packages — Semgrep for SAST and pip-audit for
+dependencies. The rest are their own runtimes:
+
+| Engine | Why not in the extra |
+|---|---|
+| OWASP ZAP | A Java daemon, not a Python package |
+| MobSF | A server, usually in Docker |
+| ADB | Part of the Android SDK Platform Tools |
+
+`securion doctor` reports what is present and what each missing engine would enable, and
+`securion engines info <engine>` gives its official source. `securion setup semgrep`
+installs the one pip package, after showing the exact command; nothing installs without
+`--yes`, privileges are never elevated, and `PATH` is never edited. A check whose engine
+is missing is `NOT RUN` with the reason — never silently skipped, never a false pass.
 
 ## Try it in 30 seconds
 
@@ -47,8 +73,8 @@ in. It is the one check that never depends on something you have to install:
 
 ```bash
 mkdir -p /tmp/demo && cat > /tmp/demo/config.py <<'PY'
-AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
-GITHUB_TOKEN = "ghp_00000000000000000000000000000000000000"
+DB_PASSWORD = "not-a-real-password-0001"
+API_KEY = "not-a-real-api-key-0001"
 PY
 
 securion code scan --path /tmp/demo --checks secrets
@@ -56,20 +82,18 @@ securion code scan --path /tmp/demo --checks secrets
 
 ```
 Findings (2)
-   1. HIGH AWS access key id
-      config.py:1:12
-      rule securion.secret.aws-access-key via securion-secrets
-   2. HIGH GitHub token
-      config.py:2:17
-      rule securion.secret.github-token via securion-secrets
+   1. HIGH Hardcoded credential assignment
+      config.py:1:16
+      rule securion.secret.generic-credential via securion-secrets
+   2. HIGH Hardcoded credential assignment
+      config.py:2:12
+      rule securion.secret.generic-credential via securion-secrets
 ```
 
 That is the real output, not an illustration. Exit code `1` means findings were found;
-the values themselves are withheld from the report by design.
-
-SAST needs Semgrep, and dependency analysis needs pip-audit. `securion doctor` says
-which are present, and a check whose engine is missing is reported `NOT RUN` with the
-reason — never silently skipped, never a false pass.
+the matched values are withheld from the report by design. The demo uses placeholder
+strings on purpose — a credential-shaped literal cannot live in a README without a
+scanner, this one or GitHub's, flagging the README.
 
 ## Four things to scan
 

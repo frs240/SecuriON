@@ -223,3 +223,35 @@ class TestPlanText:
         rejects it instead."""
         with pytest.raises(ValueError, match="empty"):
             InstallPlan(engine_id="x", argv=[], source="https://x", scope="user")
+
+
+class TestEnginesExtra:
+    """`pip install "securion-cli[engines]"` promises the pip-installable engines in the
+    same command as the CLI. That promise is declared in two places — the extra and
+    `_PIP_PACKAGES` — and a user who installs the extra and then finds `securion setup`
+    wants something the extra never installed would be reading a broken contract."""
+
+    def extra(self) -> list[str]:
+        import tomllib
+
+        root = Path(__file__).resolve().parents[2]
+        project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        return project["optional-dependencies"]["engines"]
+
+    def test_the_extra_covers_every_engine_this_installer_can_install(self) -> None:
+        from securion.engines.install import _PIP_PACKAGES
+
+        names = {spec.split(">")[0].split("=")[0].strip().lower() for spec in self.extra()}
+
+        assert names >= set(_PIP_PACKAGES.values()), (
+            "an engine that `securion setup` can install is missing from the [engines] "
+            "extra, so installing the extra would not be enough"
+        )
+
+    def test_the_extra_includes_the_dependency_scanner(self) -> None:
+        """pip-audit has no catalogue entry (ADR-017 runs it through an adapter), so the
+        extra is the only place it is declared. Losing it here silently removes the only
+        easy way to get dependency analysis."""
+        names = {spec.split(">")[0].split("=")[0].strip().lower() for spec in self.extra()}
+
+        assert names == {"semgrep", "pip-audit"}

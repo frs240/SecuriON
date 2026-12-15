@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,15 +107,50 @@ _SECRET_NAME_FRAGMENTS = (
 _EXECUTABLE_SUFFIXES: tuple[str, ...] = ("", ".exe", ".bat", ".cmd") if os.name == "nt" else ("",)
 
 
-def _interpreter_scripts_dir() -> Path | None:
-    """Directory holding console scripts for the running interpreter.
+def _script_dirs() -> tuple[Path, ...]:
+    """Directories a console script can land in for the running interpreter.
 
-    ``<venv>/Scripts`` on Windows, ``<venv>/bin`` elsewhere.
+    Two destinations, and both are needed. A virtualenv install writes to
+    ``<venv>/Scripts`` (``bin`` elsewhere), beside ``python``. A `pip install` that
+    falls back to the per-user scheme — what happens whenever site-packages is not
+    writable, which needs no virtualenv and is the common case on a machine where
+    Python was installed for all users — writes to ``%APPDATA%\\Python\\Python3XX\\
+    Scripts`` instead. That directory is neither beside ``python`` nor on PATH by
+    default, so searching only the first location reported an engine MISSING that
+    `pip install "securion-cli[engines]"` had just installed.
     """
     if not sys.executable:
-        return None
-    candidate = Path(sys.executable).parent
-    return candidate if candidate.is_dir() else None
+        return ()
+    candidates = [Path(sys.executable).parent]
+    user_scheme = "nt_user" if os.name == "nt" else "posix_user"
+    try:
+        per_user = sysconfig.get_path("scripts", scheme=user_scheme)
+    except (KeyError, OSError):  # pragma: no cover - a platform without the scheme
+        per_user = None
+    if per_user:
+        candidates.append(Path(per_user))
+    seen: list[Path] = []
+    for candidate in candidates:
+        if candidate.is_dir() and candidate not in seen:
+            seen.append(candidate)
+    return tuple(seen)
+
+
+def find_executable(executable: str, *, script_dirs: tuple[Path, ...] | None = None) -> str | None:
+    """Absolute path to ``executable``, or ``None``.
+
+    PATH first, then the interpreter's script directories. The single lookup used by
+    everything that locates a tool, so a detection that says MISSING and a run that
+    says NOT_RUN cannot disagree about whether the engine is there.
+    """
+    found = shutil.which(executable)
+    if found is not None:
+        return found
+    for directory in _script_dirs() if script_dirs is None else script_dirs:
+        located = SafeRunner._search_dir(directory, executable)
+        if located is not None:
+            return located
+    return None
 
 
 def _base_environment() -> dict[str, str]:
@@ -141,12 +177,14 @@ class SafeRunner:
     default_timeout: float = 300.0
     cwd: Path | None = None
     max_output_bytes: int = 8 * 1024 * 1024
-    interpreter_dir: Path | None = None
+    #: Directories to search after PATH, best first. Defaults to every place this
+    #: interpreter's console scripts can live; tests inject their own.
+    script_dirs: tuple[Path, ...] | None = None
     _calls: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if self.interpreter_dir is None:
-            self.interpreter_dir = _interpreter_scripts_dir()
+        if self.script_dirs is None:
+            self.script_dirs = _script_dirs()
 
     @property
     def calls(self) -> int:
@@ -156,10 +194,10 @@ class SafeRunner:
     def resolve(self, executable: str) -> str:
         """Return an absolute path to the executable, or raise.
 
-        Looks on PATH first, then beside the running interpreter. The second
-        location matters because a tool installed into SecuriON's own virtualenv
-        lives next to ``python``, and that directory is frequently absent from
-        PATH when SecuriON is launched by absolute path.
+        Looks on PATH first, then in the interpreter's script directories. Those
+        matter because a tool installed alongside SecuriON — into its virtualenv, or
+        into the per-user directory when site-packages is not writable — is often in
+        a directory that is not on PATH when SecuriON is launched by absolute path.
         """
         if not executable:
             raise ExecutableNotFound("empty executable name")
@@ -169,20 +207,17 @@ class SafeRunner:
                 return str(candidate)
             raise ExecutableNotFound(f"executable not found: {executable}")
 
-        found = shutil.which(executable)
+        found = find_executable(executable, script_dirs=self.script_dirs)
         if found is not None:
             return found
-
-        beside_interpreter = self._search_interpreter_dir(executable)
-        if beside_interpreter is not None:
-            return beside_interpreter
         raise ExecutableNotFound(f"executable not found on PATH: {executable}")
 
-    def _search_interpreter_dir(self, executable: str) -> str | None:
-        if self.interpreter_dir is None or not self.interpreter_dir.is_dir():
+    @staticmethod
+    def _search_dir(directory: Path, executable: str) -> str | None:
+        if not directory.is_dir():
             return None
         for suffix in _EXECUTABLE_SUFFIXES:
-            candidate = self.interpreter_dir / f"{executable}{suffix}"
+            candidate = directory / f"{executable}{suffix}"
             if candidate.is_file():
                 return str(candidate)
         return None

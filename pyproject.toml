@@ -40,11 +40,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-interactive = ["questionary>=2"]
 # PDF export. Optional because it brings a font stack: a user who wants only HTML and
 # JSON should not carry Pillow and fonttools. Absent, `--format pdf` exits 3 with the
 # install line rather than failing at import.
 pdf = ["fpdf2>=2.7"]
+# Engines that are pip packages, installed together with SecuriON. They stay optional:
+# ZAP, MobSF and ADB are separate runtimes, and a web-only user should not carry a SAST
+# engine's dependency tree. `pip install "securion-cli[engines]"` covers the two that
+# can be installed this way, which is the whole point of the extra.
+engines = ["semgrep>=1.60", "pip-audit>=2.7"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",

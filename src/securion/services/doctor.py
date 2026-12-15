@@ -7,7 +7,6 @@ and never appear as a passing check.
 from __future__ import annotations
 
 import platform
-import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +18,7 @@ from rich.table import Table
 from securion import __version__
 from securion.adapters.registry import build_default_registry
 from securion.core.config import validate_config_file
+from securion.core.subprocess import find_executable
 from securion.storage.database import Database
 from securion.terminal import table_box
 
@@ -88,8 +88,10 @@ class DoctorReport:
 
 
 def _which(candidates: tuple[str, ...]) -> str | None:
+    """Locate any of ``candidates``. Synced with the runner's lookup deliberately:
+    doctor must not report an engine MISSING that a scan would have found."""
     for name in candidates:
-        found = shutil.which(name)
+        found = find_executable(name)
         if found:
             return found
     return None

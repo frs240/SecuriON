@@ -6,7 +6,42 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-*(Nothing yet. The entries below shipped as 0.2.0.)*
+### Added — `[engines]` extra, and a `PATH`-free way to run the CLI
+
+Two problems a first-time user hit on a clean Windows machine, both from `pip install`:
+
+- `pip` put `securion.exe` in a scripts directory that is not on `PATH`, so `securion`
+  was "not recognized". `python -m securion` always works — `src/securion/__main__.py`
+  exists for exactly this — and the README now shows it beside the install line instead
+  of leaving the warning to explain itself.
+- SecuriON orchestrates separate engines and installed none of them, so a new user had
+  to find and fetch each one. `pip install "securion-cli[engines]"` now also installs
+  the two engines that are pip packages — Semgrep (SAST) and pip-audit (dependencies) —
+  in the same command. ZAP, MobSF and ADB stay out: they are a Java daemon, a server and
+  a platform-tools archive, not packages, and `securion doctor` names the source of each.
+
+### Fixed — an engine installed by pip was reported MISSING
+
+`pip install` has two destinations. Into a virtualenv, a console script lands beside
+`python`. Into a system interpreter whose `site-packages` is not writable — the default
+for a per-machine Python, and the case where pip prints "Defaulting to user installation
+because normal site-packages is not writeable" — it lands in the per-user directory
+instead: `%APPDATA%\Python\Python3XX\Scripts` on Windows, `~/.local/bin` elsewhere. That
+directory is neither beside `python` nor on `PATH`.
+
+SecuriON searched `PATH` and the interpreter's own directory, and only those. On such a
+machine, a just-installed Semgrep was reported `MISSING` by `securion doctor` and every
+SAST check returned `NOT RUN` with "semgrep not found on PATH" — an accurate message
+about a directory that was never searched. Detection now covers both destinations, and
+`find_executable` in `core/subprocess.py` is the single lookup that `SafeRunner.resolve`,
+`engines.detect` and `doctor` all use, so a status that says MISSING and a run that says
+NOT_RUN cannot disagree.
+
+Two consequences worth naming: the tests in `tests/unit/test_engines_cli.py` passed or
+failed according to whether the developer had Semgrep installed, so they now stub the
+lookup; and `engines.detect` resolves its `which` argument at call time rather than
+binding it as a default, which is what makes that stubbing possible.
+
 
 ## [0.2.0] - 2026-12-14
 

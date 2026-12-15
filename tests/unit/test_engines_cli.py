@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from tests.conftest import strip_ansi
 from typer.testing import CliRunner
 
+from securion import engines
 from securion.main import app
 
 runner = CliRunner()
@@ -19,6 +21,19 @@ runner = CliRunner()
 
 def run(*args: str):
     return runner.invoke(app, list(args))
+
+
+@pytest.fixture(autouse=True)
+def nothing_is_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin detection to "nothing is installed".
+
+    Without this, what these tests observe depends on the machine running them: on a
+    clean box `setup semgrep --dry-run` prints a plan, and on a developer's box — where
+    Semgrep is installed — it prints "already available" instead. The suite passed or
+    failed according to which. Nothing in this module is about detection (`test_engines.py`
+    covers that), so the lookup is stubbed for all of it.
+    """
+    monkeypatch.setattr(engines, "find_executable", lambda _name, **_kwargs: None)
 
 
 class TestEnginesList:

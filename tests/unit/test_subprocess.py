@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,46 @@ from securion.core.subprocess import (
 @pytest.fixture
 def runner(tmp_path: Path) -> SafeRunner:
     return SafeRunner(default_timeout=10.0, cwd=tmp_path)
+
+
+class TestUserInstallScriptDirectory:
+    """`pip install` has two destinations, and the read-back must cover both.
+
+    A virtualenv install puts console scripts beside `python`. A system interpreter
+    whose site-packages is not writable — the default on a machine where the user
+    installed Python for all users — falls back to a *per-user* directory instead:
+    `%APPDATA%\\Python\\Python3XX\\Scripts` on Windows. That directory is neither
+    beside `python` nor on PATH, which is exactly how `securion doctor` came to
+    report Semgrep MISSING immediately after `pip install "securion-cli[engines]"`
+    had installed it.
+    """
+
+    def test_the_per_user_scripts_directory_is_searched(self, tmp_path: Path) -> None:
+        user_scheme = "nt_user" if sys.platform == "win32" else "posix_user"
+        expected = Path(sysconfig.get_path("scripts", scheme=user_scheme))
+
+        runner = SafeRunner(cwd=tmp_path)
+
+        assert expected in runner.script_dirs
+
+    def test_a_tool_in_a_later_directory_is_still_found(self, tmp_path: Path) -> None:
+        """Order is best-first, but every candidate is searched: a tool that is not
+        beside the interpreter must still be found in the per-user directory."""
+        beside = tmp_path / "venv-Scripts"
+        beside.mkdir()
+        per_user = tmp_path / "user-Scripts"
+        per_user.mkdir()
+        tool = per_user / ("fake-tool.bat" if sys.platform == "win32" else "fake-tool")
+        tool.write_text(
+            "@echo off\necho 1.2.3\n" if sys.platform == "win32" else "#!/bin/sh\necho 1.2.3\n",
+            encoding="utf-8",
+        )
+        if sys.platform != "win32":
+            tool.chmod(0o755)
+
+        runner = SafeRunner(cwd=tmp_path, script_dirs=(beside, per_user))
+
+        assert Path(runner.resolve("fake-tool")).resolve() == tool.resolve()
 
 
 class TestCommandConstruction:
@@ -64,11 +105,11 @@ class TestExecutableResolution:
         if sys.platform != "win32":
             tool.chmod(0o755)
 
-        runner = SafeRunner(cwd=tmp_path, interpreter_dir=scripts)
+        runner = SafeRunner(cwd=tmp_path, script_dirs=(scripts,))
         assert Path(runner.resolve("fake-tool")).resolve() == tool.resolve()
 
     def test_path_lookup_still_wins_over_the_venv_directory(self, tmp_path: Path) -> None:
-        runner = SafeRunner(cwd=tmp_path, interpreter_dir=tmp_path / "empty")
+        runner = SafeRunner(cwd=tmp_path, script_dirs=(tmp_path / "empty",))
         assert Path(runner.resolve("python")).exists() or runner.resolve("python")
 
     def test_absolute_path_is_used_when_given(self, tmp_path: Path) -> None:

@@ -360,7 +360,7 @@ class TestAvailabilityIsCached:
             tool.write_text(f'#!/bin/sh\n"{sys.executable}" "{recorder}"\n', encoding="utf-8")
             tool.chmod(0o755)
 
-        adapter = SemgrepAdapter(runner=SafeRunner(cwd=tmp_path, interpreter_dir=scripts))
+        adapter = SemgrepAdapter(runner=SafeRunner(cwd=tmp_path, script_dirs=(scripts,)))
         first = adapter.check_availability()
         second = adapter.check_availability()
 

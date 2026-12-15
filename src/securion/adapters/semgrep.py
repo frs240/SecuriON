@@ -15,7 +15,6 @@ Two deliberate choices:
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib import resources
@@ -500,7 +499,3 @@ def _build_references(metadata: dict[str, Any]) -> list[dict[str, Any]]:
 
 def default_rule_pack_available() -> bool:
     return DEFAULT_RULE_PACK.exists()
-
-
-def which_semgrep() -> str | None:
-    return shutil.which("semgrep") or shutil.which("semgrep.exe")
