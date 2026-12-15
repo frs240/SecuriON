@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,15 @@ from securion.interactive import MENU_ENTRIES, render_menu
 from securion.main import app
 
 runner = CliRunner()
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _console_script_target() -> str:
+    """The `securion` entry point exactly as `pip install` will read it."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    return project["scripts"]["securion"]
+
 
 VALID_SCOPE: dict[str, Any] = {
     "authorization": {
@@ -72,11 +82,33 @@ class TestPackaging:
         assert "securion" in completed.stdout.lower()
 
     def test_console_script_target_resolves(self) -> None:
-        """`[project.scripts] securion = "securion.main:app"` must import."""
+        """The declared target must import and be callable."""
         from importlib import import_module
 
-        module = import_module("securion.main")
-        assert hasattr(module, "app")
+        module_name, _, attribute = _console_script_target().partition(":")
+        module = import_module(module_name)
+        assert callable(getattr(module, attribute))
+
+    def test_the_console_script_goes_through_the_exit_code_wrapper(self) -> None:
+        """`[project.scripts]` must point at `securion.cli:main`, not at the Typer app.
+
+        pip's console script calls `sys.exit(target())`, so the target's return value is
+        the process exit code. Pointing it at `securion.main:app` — the bare Typer
+        object, which returns `None` — discarded the documented contract: a usage error
+        became 1 instead of 2, and an internal error became 1 instead of 6. `python -m
+        securion` goes through `cli.main` and got both right, so the two ways of
+        launching the same tool disagreed.
+        """
+        assert _console_script_target() == "securion.cli:main"
+
+    def test_the_declared_target_returns_a_documented_exit_code(self) -> None:
+        """Calling the declared target the way pip does must yield an int, not None."""
+        from importlib import import_module
+
+        module_name, _, attribute = _console_script_target().partition(":")
+        target = getattr(import_module(module_name), attribute)
+
+        assert target(["definitely-not-a-command"]) == 2
 
     def test_rule_packs_ship_inside_the_package(self) -> None:
         """A wheel contains only the package directory; a rule pack outside it is lost,

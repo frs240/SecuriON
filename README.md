@@ -27,6 +27,8 @@ records why, and refuses to report a check that never ran as a pass.
 
 ## Install
 
+The package is `securion-cli`; the command it installs is `securion`.
+
 ```bash
 pip install securion-cli                # the CLI
 pip install "securion-cli[engines]"     # plus Semgrep and pip-audit, the two engines
@@ -35,18 +37,43 @@ pip install "securion-cli[engines,pdf]" # both
 ```
 
 **If `securion` is not recognized**, pip installed the command into a scripts directory
-that is not on your `PATH` — it warns about this during the install. Use the module form,
-which always works and needs no `PATH` change:
+that is not on your `PATH` — it says so during the install. Either run
+`python -m securion` (always works, no `PATH` change), or add the directory pip named:
 
-```bash
-python -m securion doctor
-python -m securion code scan --path ./my-project
+```powershell
+# PowerShell, Windows. Reopen the terminal afterwards.
+$dir = "$env:APPDATA\Python\Python314\Scripts"
+[Environment]::SetEnvironmentVariable(
+    "Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
 ```
 
-Or add the directory pip named to `PATH` once, then use `securion` on its own. On Windows
-that directory is usually `%APPDATA%\Python\Python3XX\Scripts`.
+Every `securion ...` below also works as `python -m securion ...`.
 
 Python 3.11+ on Windows and Linux. Tested on 3.11–3.14; macOS is untested.
+
+## Start the CLI
+
+```bash
+securion
+```
+
+With no arguments in a terminal, SecuriON opens its menu:
+
+```
+SecuriON - select an assessment:
+
+[1] Web Application Pentest
+[2] Mobile Application Pentest
+[0] Exit
+```
+
+Both menu entries are placeholders today: choosing one prints `NOT IMPLEMENTED` and
+returns to the menu, because nothing is simulated. The commands below are what actually
+run. Outside a terminal — in a pipeline, or in CI — the same command prints help
+instead of prompting, so it can never hang a script.
+
+`securion --help` lists every command and option. `securion --version` prints the
+version. `securion doctor` reports what this machine can actually do.
 
 ### About engines
 
@@ -65,6 +92,10 @@ dependencies. The rest are their own runtimes:
 installs the one pip package, after showing the exact command; nothing installs without
 `--yes`, privileges are never elevated, and `PATH` is never edited. A check whose engine
 is missing is `NOT RUN` with the reason — never silently skipped, never a false pass.
+
+ZAP needs a Java 17+ daemon running, and MobSF a server (usually Docker); SecuriON
+connects to them, it does not start them. `securion setup --check` exits `0` when
+everything is ready and `3` when something is not, so it can gate a pipeline.
 
 ## Try it in 30 seconds
 
@@ -110,6 +141,10 @@ securion mobile source --path ./android-project             # Java/Kotlin rules
 | `web scan` | 22 passive checks per response: headers, cookies, CORS, TLS, mixed content, exposed config | yes — scope file required |
 | `mobile scan` | reads the APK's compiled binary manifest; no decompiler, nothing executed | only with `--mobsf` |
 | `mobile source` | Java/Kotlin rules, plus the Gradle dependency inventory | no |
+
+`code scan` takes `--checks sast,secrets,dependencies` to run a subset, which is how the
+demo above avoids needing any engine. Per-command options are in `securion <command>
+--help`, where they cannot go stale.
 
 Then:
 

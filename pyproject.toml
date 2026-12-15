@@ -55,7 +55,11 @@ dev = [
 ]
 
 [project.scripts]
-securion = "securion.main:app"
+# `securion.cli:main`, not `securion.main:app`. pip's console script calls
+# `sys.exit(target())`, so the target's return value *is* the exit code; the Typer app
+# returns None and pip turns that into 1. `main` maps Click's codes and the documented
+# internal-error code, which is what `python -m securion` already did.
+securion = "securion.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/frs240/SecuriON"

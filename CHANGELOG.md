@@ -6,6 +6,19 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the console script discarded the exit code
+
+`[project.scripts]` pointed at `securion.main:app`, the bare Typer application. pip's
+console script is `sys.exit(target())`, and the Typer app returns `None`, so every
+completion looked like exit `1`: a usage error came out as 1 instead of 2, and an
+internal error as 1 instead of 6. `python -m securion` went through `securion.cli:main`
+and got both right, so the two documented ways to launch the same tool disagreed.
+
+The entry point is now `securion.cli:main`. Verified by running the installed
+`securion.exe`: an unknown command exits 2 and a forced internal error exits 6, matching
+the module form. Two tests read the target out of `pyproject.toml` and call it the way
+pip does, so the packaging and the behaviour cannot drift apart again.
+
 ### Added — `[engines]` extra, and a `PATH`-free way to run the CLI
 
 Two problems a first-time user hit on a clean Windows machine, both from `pip install`:
