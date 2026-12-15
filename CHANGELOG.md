@@ -6,7 +6,25 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-*(Nothing yet. The entries below shipped as 0.2.1.)*
+### Added — the interactive menu actually runs an assessment
+
+The menu has been there since Phase 1, but choosing `[1]` or `[2]` printed
+`NOT IMPLEMENTED` and returned, while `web scan` and `mobile scan` had worked for two
+releases. The guided path was the only part of the tool that reported nothing happening;
+it now does what the specification (`CLI_UX_SPEC §3.1`, `§3.3`) asks for.
+
+- **`[1] Web`** asks for a URL and a scope file, then calls `web_scan.execute` — the same
+  service as the command. It refuses to run without a scope file that already exists,
+  because a prompt is not an engagement record. Verified against a local server: five
+  passive findings, exit 1, back to the menu.
+- **`[2] Mobile`** asks APK or Android project, then calls `mobile_scan.execute` or
+  `execute_source`. Verified on the insecure APK fixture (nine findings) and on a Java
+  source tree (exit 1). A missing APK is rejected with exit 2 by the service's own
+  validation, not by a second copy of the rules.
+
+The wizard collects arguments; it does not re-implement validation, the scope gate or
+the exit-code mapping. That is deliberate: a hand-written parallel path is how the
+guided flow would end up more permissive than the command.
 
 ## [0.2.1] - 2026-12-15
 

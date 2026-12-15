@@ -32,7 +32,6 @@ Ask = Callable[..., str]
 class MenuEntry:
     key: str
     label: str
-    phase: str | None = None
 
 
 MENU_ENTRIES: tuple[MenuEntry, ...] = (

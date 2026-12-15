@@ -78,7 +78,18 @@ In an interactive terminal, the current menu appears:
   [0] Exit
 ```
 
-**Menu status:** the two assessment menu entries are placeholders at this stage. Selecting either one displays `NOT IMPLEMENTED` and returns to the menu. No scan is simulated. Use the working commands below to run assessments.
+Selecting `1` or `2` opens a guided flow that asks for the target and then runs the same
+assessment as the command line:
+
+- **[1] Web** asks for a URL and a scope file, then runs the passive check set.
+  It will not proceed without a scope file you already hold — the guided flow never
+  creates the authorization record.
+- **[2] Mobile** asks whether you have an APK or an Android project directory, then runs
+  the corresponding static analysis. A MobSF server is not required.
+
+After each assessment the summary is printed and you return to the menu; choose `0` to
+leave. Validation is the same as the direct commands, so a guided run cannot do anything
+`securion web scan` or `securion mobile scan` would refuse.
 
 Check your environment and available commands:
 
