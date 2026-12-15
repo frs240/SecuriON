@@ -20,7 +20,7 @@ records why, and refuses to report a check that never ran as a pass.
  |____/ \___|\___| |_|_| \_\\___/|_| \_|
 
        SecuriON Security Assessment
-                 v0.2.0
+                 v0.2.1
 
        Authorized testing only
 ```

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "securion-cli"
-version = "0.2.0"
+version = "0.2.1"
 description = "Unified Web & Android Application Security Assessment CLI"
 readme = "README.md"
 # PEP 639 form: an SPDX expression plus the licence file, which is what PyPI shows.

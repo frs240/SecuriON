@@ -6,54 +6,54 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+*(Nothing yet. The entries below shipped as 0.2.1.)*
+
+## [0.2.1] - 2026-12-15
+
+Everything here was already in `main` and none of it reached users, because 0.2.0 was
+the only version on PyPI. Two of the three are things a first-time user hits within a
+minute of installing.
+
+### Fixed — `pip install "securion-cli[engines]"` installed no engine
+
+0.2.0 was published without the `engines` extra, so pip answered
+`WARNING: securion-cli 0.2.0 does not provide the extra 'engines'` and installed nothing
+extra. The README tells people to run that command to get Semgrep and pip-audit, so the
+first instruction a new user follows did not do what it said. The extra is now declared,
+and the release workflow reads the wheel's own `METADATA` — `Provides-Extra` and the
+matching `Requires-Dist` — before uploading. That check fails on the artifact that
+shipped 0.2.0.
+
 ### Fixed — the console script discarded the exit code
 
 `[project.scripts]` pointed at `securion.main:app`, the bare Typer application. pip's
-console script is `sys.exit(target())`, and the Typer app returns `None`, so every
-completion looked like exit `1`: a usage error came out as 1 instead of 2, and an
-internal error as 1 instead of 6. `python -m securion` went through `securion.cli:main`
-and got both right, so the two documented ways to launch the same tool disagreed.
-
-The entry point is now `securion.cli:main`. Verified by running the installed
-`securion.exe`: an unknown command exits 2 and a forced internal error exits 6, matching
-the module form. Two tests read the target out of `pyproject.toml` and call it the way
-pip does, so the packaging and the behaviour cannot drift apart again.
-
-### Added — `[engines]` extra, and a `PATH`-free way to run the CLI
-
-Two problems a first-time user hit on a clean Windows machine, both from `pip install`:
-
-- `pip` put `securion.exe` in a scripts directory that is not on `PATH`, so `securion`
-  was "not recognized". `python -m securion` always works — `src/securion/__main__.py`
-  exists for exactly this — and the README now shows it beside the install line instead
-  of leaving the warning to explain itself.
-- SecuriON orchestrates separate engines and installed none of them, so a new user had
-  to find and fetch each one. `pip install "securion-cli[engines]"` now also installs
-  the two engines that are pip packages — Semgrep (SAST) and pip-audit (dependencies) —
-  in the same command. ZAP, MobSF and ADB stay out: they are a Java daemon, a server and
-  a platform-tools archive, not packages, and `securion doctor` names the source of each.
+console script is `sys.exit(target())`, and a Typer app returns `None`, which pip turns
+into `1`: a usage error exited 1 instead of 2, and an internal error 1 instead of 6. Only
+`python -m securion` — which goes through `securion.cli:main` — honoured the documented
+contract, so the two ways to launch the same tool disagreed, and the installed one was
+the wrong one. The entry point is now `securion.cli:main`. The release workflow exercises
+the installed console script and asserts its exit code, because it previously ran only
+the module form and could not have caught this.
 
 ### Fixed — an engine installed by pip was reported MISSING
 
-`pip install` has two destinations. Into a virtualenv, a console script lands beside
-`python`. Into a system interpreter whose `site-packages` is not writable — the default
-for a per-machine Python, and the case where pip prints "Defaulting to user installation
-because normal site-packages is not writeable" — it lands in the per-user directory
-instead: `%APPDATA%\Python\Python3XX\Scripts` on Windows, `~/.local/bin` elsewhere. That
-directory is neither beside `python` nor on `PATH`.
+`pip install` has two script destinations. Into a virtualenv, a console script lands
+beside `python`. Into a system interpreter whose site-packages is not writable — the case
+where pip prints "Defaulting to user installation because normal site-packages is not
+writeable" — it lands in the per-user directory: `%APPDATA%\Python\Python3XX\Scripts` on
+Windows, `~/.local/bin` elsewhere, neither beside `python` nor on `PATH`. SecuriON
+searched PATH and the interpreter's own directory only, so a just-installed Semgrep was
+reported `MISSING` and every SAST check returned `NOT RUN`. `find_executable` in
+`core/subprocess.py` is now the single lookup for `SafeRunner.resolve`, `engines.detect`
+and `doctor`, so a status and a run cannot disagree.
 
-SecuriON searched `PATH` and the interpreter's own directory, and only those. On such a
-machine, a just-installed Semgrep was reported `MISSING` by `securion doctor` and every
-SAST check returned `NOT RUN` with "semgrep not found on PATH" — an accurate message
-about a directory that was never searched. Detection now covers both destinations, and
-`find_executable` in `core/subprocess.py` is the single lookup that `SafeRunner.resolve`,
-`engines.detect` and `doctor` all use, so a status that says MISSING and a run that says
-NOT_RUN cannot disagree.
+### Documentation
 
-Two consequences worth naming: the tests in `tests/unit/test_engines_cli.py` passed or
-failed according to whether the developer had Semgrep installed, so they now stub the
-lookup; and `engines.detect` resolves its `which` argument at call time rather than
-binding it as a default, which is what makes that stubbing possible.
+The README now says how to start the menu, which it had never said: the command
+(`securion`, not the package name `securion-cli`), the menu itself, and plainly that both
+entries are placeholders that print `NOT IMPLEMENTED` — the direct commands are what run.
+It also names the two script destinations and the one-line PowerShell that puts the
+per-user directory on `PATH`.
 
 
 ## [0.2.0] - 2026-12-14

@@ -62,6 +62,38 @@ jobs:
               print(f"{path}: ok")
           PY
 
+      - name: The published extras are declared in the metadata
+        shell: bash
+        run: |
+          set -eu
+          # The README tells people to run `pip install "securion-cli[engines]"`. v0.2.0
+          # was published without that extra, so pip answered
+          # "does not provide the extra 'engines'" and installed no engine — the one
+          # message a first-time user is most likely to hit. Reading the wheel's own
+          # METADATA is the only check that would have caught it, and it must happen
+          # before the upload rather than after.
+          python - <<'PY'
+          import email, glob, sys, zipfile
+          wanted = {"engines": ("semgrep", "pip-audit"), "pdf": ("fpdf2",)}
+          for path in glob.glob("dist/*.whl"):
+              with zipfile.ZipFile(path) as archive:
+                  name = next(n for n in archive.namelist() if n.endswith("METADATA"))
+                  metadata = email.message_from_bytes(archive.read(name))
+              declared = set(metadata.get_all("Provides-Extra") or [])
+              for extra, packages in wanted.items():
+                  if extra not in declared:
+                      sys.exit(f"{path}: extra {extra!r} is not declared (has {sorted(declared)})")
+                  required = {
+                      value.split(">")[0].split("=")[0].split(";")[0].strip().lower()
+                      for value in metadata.get_all("Requires-Dist") or []
+                      if f"extra == '{extra}'" in value
+                  }
+                  for package in packages:
+                      if package.lower() not in required:
+                          sys.exit(f"{path}: extra {extra!r} does not require {package!r} (has {sorted(required)})")
+                  print(f"{path}: extra {extra!r} -> {sorted(required)}")
+          PY
+
       - name: Install the wheel into an empty environment and run it
         shell: bash
         run: |
@@ -70,6 +102,17 @@ jobs:
           /tmp/relcheck/bin/python -m pip install --quiet dist/*.whl
           /tmp/relcheck/bin/python -m securion --version
           /tmp/relcheck/bin/python -m securion doctor
+          # The console script is what the README tells people to type, and it is a
+          # different code path from `python -m securion`: pip generates a launcher
+          # that calls `sys.exit(target())`. v0.2.0 shipped it pointing at the bare
+          # Typer app, which returns None, so every exit code became 1 — and this job
+          # never noticed, because it only exercised the module form.
+          /tmp/relcheck/bin/securion --version
+          rc=0; /tmp/relcheck/bin/securion definitely-not-a-command >/dev/null 2>&1 || rc=$?
+          if [ "$rc" != "2" ]; then
+            echo "::error::the console script exited $rc for a usage error, expected 2"
+            exit 1
+          fi
           /tmp/relcheck/bin/python -c "
           from securion.adapters.semgrep import DEFAULT_RULE_PACK
           assert DEFAULT_RULE_PACK.is_file(), DEFAULT_RULE_PACK
