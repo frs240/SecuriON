@@ -25,7 +25,7 @@ SecuriON brings security scanners and built-in checks into one command-line work
  |____/ \___|\___| |_|_| \_\\___/|_| \_|
 
           SECURION SECURITY ASSESSMENT
-                     v0.2.1
+                     v0.2.2
 
                AUTHORIZED TESTING ONLY
 ```
@@ -78,18 +78,16 @@ In an interactive terminal, the current menu appears:
   [0] Exit
 ```
 
-Selecting `1` or `2` opens a guided flow that asks for the target and then runs the same
-assessment as the command line:
+Selecting `1` or `2` opens a guided flow that runs the same assessment as the command
+line, with the same validation:
 
-- **[1] Web** asks for a URL and a scope file, then runs the passive check set.
-  It will not proceed without a scope file you already hold — the guided flow never
-  creates the authorization record.
-- **[2] Mobile** asks whether you have an APK or an Android project directory, then runs
-  the corresponding static analysis. A MobSF server is not required.
+- **[1] Web** asks for a URL and a scope file, then runs the passive checks. It will not
+  proceed without a scope file you already hold: the guided flow never creates the
+  authorization record.
+- **[2] Mobile** asks for an APK or an Android project directory, then runs the matching
+  static analysis. No MobSF server is required.
 
-After each assessment the summary is printed and you return to the menu; choose `0` to
-leave. Validation is the same as the direct commands, so a guided run cannot do anything
-`securion web scan` or `securion mobile scan` would refuse.
+The summary is printed, then you return to the menu. Choose `0` to leave.
 
 Check your environment and available commands:
 
@@ -105,7 +103,7 @@ Run the built-in secret check against a project:
 securion code scan --path ./your-project --checks secrets
 ```
 
-The secret scanner is built in, so this check does not require an external engine.
+The secret scanner is built in, so this runs without any external engine.
 
 Every `securion ...` command can also be run as `python -m securion ...`.
 

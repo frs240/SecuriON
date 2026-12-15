@@ -4,7 +4,7 @@ All notable changes to SecuriON are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-15
 
 ### Added — the interactive menu actually runs an assessment
 
@@ -25,6 +25,13 @@ it now does what the specification (`CLI_UX_SPEC §3.1`, `§3.3`) asks for.
 The wizard collects arguments; it does not re-implement validation, the scope gate or
 the exit-code mapping. That is deliberate: a hand-written parallel path is how the
 guided flow would end up more permissive than the command.
+
+### Documentation
+
+The README was restructured around the common path — install, start, scan, reports —
+with the safety boundaries and exit codes kept in full. Every command in it was run
+while writing it: `code scan --checks sast,secrets,dependencies` is the real group list,
+`setup --check` really exits 0 or 3, and the menu is the menu this version prints.
 
 ## [0.2.1] - 2026-12-15
 
