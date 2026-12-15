@@ -131,7 +131,11 @@ def _script_dirs() -> tuple[Path, ...]:
         candidates.append(Path(per_user))
     seen: list[Path] = []
     for candidate in candidates:
-        if candidate.is_dir() and candidate not in seen:
+        # Not filtered on existence: the per-user directory is often absent (Linux CI
+        # images have no ~/.local/bin until something installs there), and dropping it
+        # would make the candidate list depend on the machine. `_search_dir` checks
+        # `is_dir()` when it actually looks.
+        if candidate not in seen:
             seen.append(candidate)
     return tuple(seen)
 
